@@ -1,5 +1,5 @@
-# Quando pubblichi un tag (es. v1.14.0) crea una release con lo zip dell'estensione.
-# Lo zip NON contiene config.js: chi lo scarica deve aggiungere la propria chiave.
+# When you push a tag (e.g. v1.14.0), creates a release with the extension zip.
+# The zip does NOT contain config.js: whoever downloads it must add their own key.
 name: Release
 
 on:
@@ -15,23 +15,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Controlla che non ci siano chiavi nel codice
+      - name: Check that there are no keys in the code
         run: |
-          if [ -f extension/config.js ]; then echo "config.js non deve essere nella repository"; exit 1; fi
-          if grep -rEn "AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}" extension; then echo "Trovata una possibile chiave API"; exit 1; fi
+          if [ -f extension/config.js ]; then echo "config.js must not be in the repository"; exit 1; fi
+          if grep -rEn "AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}" extension; then echo "Possible API key found"; exit 1; fi
 
-      - name: Verifica che la versione del tag corrisponda al manifest
+      - name: Check that the tag version matches the manifest
         run: |
           TAG="${GITHUB_REF_NAME#v}"
           MANIFEST=$(python3 -c "import json;print(json.load(open('extension/manifest.json'))['version'])")
-          if [ "$TAG" != "$MANIFEST" ]; then echo "Tag $TAG diverso dalla versione del manifest $MANIFEST"; exit 1; fi
+          if [ "$TAG" != "$MANIFEST" ]; then echo "Tag $TAG differs from manifest version $MANIFEST"; exit 1; fi
 
-      - name: Crea lo zip
+      - name: Build the zip
         run: |
           mkdir -p dist
           cd extension && zip -r "../dist/ghostanswer-${GITHUB_REF_NAME}.zip" . -x "config.js"
 
-      - name: Pubblica la release
+      - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.zip

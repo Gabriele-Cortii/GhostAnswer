@@ -1,10 +1,10 @@
-// Content script: legge le domande, chiede le risposte al service worker e compila i campi.
-// - Doppio clic su una domanda  -> risponde solo a quella
-// - Popup "Compila tutto il modulo" -> risponde a tutte le domande della pagina
-// Non aggiunge nulla di visibile alla pagina: si limita a inserire le risposte.
+// Content script: reads the questions, asks the service worker for the answers and fills in the fields.
+// - Double-click on a question    -> answers only that one
+// - Popup "Fill the whole form"   -> answers every question on the page
+// It adds nothing visible to the page: it only fills in the answers.
 (() => {
-  // Se l'estensione è stata aggiornata, lo script vecchio rimasto nella scheda è "scollegato":
-  // in quel caso lo script nuovo deve comunque avviarsi.
+  // If the extension was updated, the old script left in the tab is "disconnected":
+  // in that case the new script must start anyway.
   const alive = () => {
     try { return !!chrome.runtime?.id; } catch { return false; }
   };
@@ -15,7 +15,7 @@
   let busyAll = false;
   const busyItems = new Set();
 
-  // ---------- utilità ----------
+  // ---------- utilities ----------
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const norm = s =>
@@ -110,7 +110,9 @@
   }
 
   // ======================================================================
-  //  GOOGLE MODULI
+  //  GOOGLE FORMS
+  //  The patterns below match the page text in several languages (Italian, English,
+  //  Spanish, French, German): keep them multilingual.
   // ======================================================================
   const OTHER = '__other_option__';
 
@@ -119,11 +121,11 @@
   }
   function gOptLabel(el) {
     const v = gOptValue(el);
-    if (v === OTHER) return 'Altro';
+    if (v === OTHER) return 'Other';
     return clean(v || el.getAttribute('aria-label') || el.innerText);
   }
 
-  // Le celle delle griglie hanno aria-label tipo "Colonna, risposta per Riga" / "Column, response for Row"
+  // Grid cells have an aria-label like "Column, response for Row" / "Colonna, risposta per Riga"
   const GRID_RE = /^(.*?),\s*(?:risposta per|response for|respuesta para|réponse pour|antwort für)\s+(.+)$/i;
 
   function rowLabelOf(group, r) {
@@ -132,7 +134,7 @@
       clean(group.getAttribute('aria-label')) ||
       (lb ? clean(lb.split(/\s+/).map(id => document.getElementById(id)?.innerText || '').join(' ')) : '') ||
       clean(group.innerText).split(' ')[0] ||
-      `Riga ${r + 1}`
+      `Row ${r + 1}`
     );
   }
 
@@ -158,7 +160,7 @@
     return '';
   }
 
-  // Estrae le domande da un singolo listitem di Google Moduli
+  // Extracts the questions from a single Google Forms listitem
   function extractGItem(item, idx, rawItems = [...document.querySelectorAll('div[role="listitem"]')]) {
     const heading = item.querySelector('[role="heading"]');
     if (!heading) return [];
@@ -166,19 +168,19 @@
     const title = rawTitle.replace(/\s*\*$/, '');
     const required = /\*$/.test(rawTitle) || !!item.querySelector('[aria-required="true"]');
     const context = truncate(clean(item.innerText.replace(heading.innerText, '')), 300);
-    // Immagini della domanda + quelle di un eventuale blocco "solo immagine" subito sopra
+    // Images of the question + those of an "image only" block right above it
     const images = questionImages(item);
     let ctx = context;
-    const prev = rawItems[rawItems.indexOf(item) - 1]; // anche blocchi immagine senza titolo
+    const prev = rawItems[rawItems.indexOf(item) - 1]; // includes image blocks without a title
     if (prev && isImageOnlyItem(prev)) {
       images.push(...questionImages(prev).filter(src => !images.includes(src)));
       const pt = clean(prev.querySelector('[role="heading"]')?.innerText);
-      ctx = truncate(`[Immagine nel blocco precedente${pt ? `: "${pt}"` : ''}] ${context}`, 700);
+      ctx = truncate(`[Image in the previous block${pt ? `: "${pt}"` : ''}] ${context}`, 700);
     }
     const base = { title, context: ctx, required, item, images: images.slice(0, 6) };
     const out = [];
 
-    // --- Griglie (scelta multipla o caselle) ---
+    // --- Grids (multiple choice or checkboxes) ---
     const cells = [...item.querySelectorAll('[role="radio"], [role="checkbox"]')];
     const gridCells = cells.filter(c => GRID_RE.test(c.getAttribute('aria-label') || ''));
     const rGroups = [...item.querySelectorAll('[role="radiogroup"]')];
@@ -203,8 +205,8 @@
         out.push({
           ...base,
           id: `q${idx}_${r}`,
-          title: `${title} — riga: ${row.label}`,
-          type: multi ? 'griglia_caselle' : 'griglia_scelta',
+          title: `${title} — row: ${row.label}`,
+          type: multi ? 'grid_checkbox' : 'grid_choice',
           options: row.els.map(c => {
             const m = (c.getAttribute('aria-label') || '').match(GRID_RE);
             return clean(gOptValue(c) || (m ? m[1] : c.getAttribute('aria-label')));
@@ -219,7 +221,7 @@
 
     const otherInput = item.querySelector('input[type="text"]');
 
-    // --- Scelta multipla / scala lineare / valutazione ---
+    // --- Multiple choice / linear scale / rating ---
     const radios = [...item.querySelectorAll('[role="radio"]')];
     if (radios.length) {
       const options = radios.map(gOptLabel);
@@ -227,7 +229,7 @@
       out.push({
         ...base,
         id: `q${idx}`,
-        type: numeric ? 'scala' : 'scelta_singola',
+        type: numeric ? 'scale' : 'single_choice',
         options,
         els: radios,
         otherIdx: radios.findIndex(r => gOptValue(r) === OTHER),
@@ -236,13 +238,13 @@
       return out;
     }
 
-    // --- Caselle di controllo ---
+    // --- Checkboxes ---
     const boxes = [...item.querySelectorAll('[role="checkbox"]')];
     if (boxes.length) {
       out.push({
         ...base,
         id: `q${idx}`,
-        type: 'scelta_multipla',
+        type: 'multi_select',
         options: boxes.map(gOptLabel),
         els: boxes,
         multi: true,
@@ -252,7 +254,7 @@
       return out;
     }
 
-    // --- Data / ora / durata ---
+    // --- Date / time / duration ---
     const dateInput = item.querySelector('input[type="date"]');
     const parts = { date: dateInput };
     item.querySelectorAll('input:not([type="hidden"]):not([type="date"])').forEach(inp => {
@@ -264,15 +266,15 @@
     const listboxes = [...item.querySelectorAll('[role="listbox"]')];
     if (hasDate || hasTime) {
       if (hasTime && listboxes.length) parts.ampm = listboxes[0];
-      let type = 'data';
-      if (hasDate && hasTime) type = 'data_ora';
-      else if (hasTime) type = parts.second ? 'durata' : 'ora';
+      let type = 'date';
+      if (hasDate && hasTime) type = 'date_time';
+      else if (hasTime) type = parts.second ? 'duration' : 'time';
       const noYear = hasDate && !parts.date && !parts.year;
       out.push({ ...base, id: `q${idx}`, type, parts, noYear });
       return out;
     }
 
-    // --- Menu a tendina ---
+    // --- Dropdown ---
     if (listboxes.length) {
       const listbox = listboxes[0];
       const seen = new Set();
@@ -281,28 +283,28 @@
         const v = o.getAttribute('data-value');
         if (v && !seen.has(v)) { seen.add(v); options.push(v); }
       });
-      out.push({ ...base, id: `q${idx}`, type: 'menu_a_tendina', options, listbox });
+      out.push({ ...base, id: `q${idx}`, type: 'dropdown', options, listbox });
       return out;
     }
 
-    // --- Paragrafo ---
+    // --- Paragraph ---
     const ta = item.querySelector('textarea');
     if (ta) {
-      out.push({ ...base, id: `q${idx}`, type: 'testo_lungo', el: ta });
+      out.push({ ...base, id: `q${idx}`, type: 'paragraph', el: ta });
       return out;
     }
 
-    // --- Risposta breve (testo, email, numero, URL…) ---
+    // --- Short answer (text, email, number, URL…) ---
     const input = item.querySelector('input[type="text"], input[type="email"], input[type="number"], input[type="url"], input[type="tel"]');
     if (input) {
-      const t = input.type === 'email' ? 'email' : input.type === 'number' ? 'numero' : input.type === 'url' ? 'url' : 'testo_breve';
+      const t = input.type === 'email' ? 'email' : input.type === 'number' ? 'number' : input.type === 'url' ? 'url' : 'short_text';
       out.push({ ...base, id: `q${idx}`, type: t, el: input });
       return out;
     }
 
-    // --- Caricamento file (non supportato) ---
+    // --- File upload (not supported) ---
     if (/aggiungi file|add file|carica file|upload/i.test(item.innerText) && item.querySelector('[role="button"]')) {
-      out.push({ ...base, id: `q${idx}`, type: 'file', unsupported: 'Le domande con caricamento di file vanno completate a mano.' });
+      out.push({ ...base, id: `q${idx}`, type: 'file', unsupported: 'File upload questions must be completed by hand.' });
     }
     return out;
   }
@@ -317,7 +319,7 @@
   }
 
   // ======================================================================
-  //  FORM HTML GENERICI
+  //  GENERIC HTML FORMS
   // ======================================================================
   const SKIP_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image', 'file', 'password', 'color', 'range']);
 
@@ -356,7 +358,7 @@
       const txt = clean(node.innerText);
       if (txt.length > optText.length + 3) return truncate(clean(txt.replace(optText, '')), 200) || first.name;
     }
-    return first.name || 'Domanda';
+    return first.name || 'Question';
   }
 
   function isSensitive(el) {
@@ -387,14 +389,14 @@
       const required = el.required || el.getAttribute('aria-required') === 'true';
       if (el.tagName === 'SELECT') {
         const options = [...el.options].filter(o => o.value !== '' || o.index > 0).map(o => clean(o.text));
-        out.push({ id, title: labelFor(el), type: el.multiple ? 'scelta_multipla' : 'menu_a_tendina', options, el, multi: el.multiple, required });
+        out.push({ id, title: labelFor(el), type: el.multiple ? 'multi_select' : 'dropdown', options, el, multi: el.multiple, required });
       } else if (el.tagName === 'TEXTAREA') {
-        out.push({ id, title: labelFor(el), type: 'testo_lungo', el, required });
+        out.push({ id, title: labelFor(el), type: 'paragraph', el, required });
       } else if (type === 'checkbox' || type === 'radio') {
-        out.push({ id, title: labelFor(el), type: 'si_no', options: ['Sì', 'No'], el, required });
+        out.push({ id, title: labelFor(el), type: 'yes_no', options: ['Yes', 'No'], el, required });
       } else {
-        const map = { email: 'email', number: 'numero', date: 'data', time: 'ora', tel: 'telefono', url: 'url' };
-        out.push({ id, title: labelFor(el), type: map[type] || 'testo_breve', el, required });
+        const map = { email: 'email', number: 'number', date: 'date', time: 'time', tel: 'phone', url: 'url' };
+        out.push({ id, title: labelFor(el), type: map[type] || 'short_text', el, required });
       }
     }
     return out.map(q => {
@@ -402,12 +404,12 @@
       const g = groups.get(q._group);
       const id = `f${n++}`;
       if (g.els.length === 1 && g.type === 'checkbox') {
-        return { id, title: labelFor(g.els[0]), type: 'si_no', options: ['Sì', 'No'], el: g.els[0] };
+        return { id, title: labelFor(g.els[0]), type: 'yes_no', options: ['Yes', 'No'], el: g.els[0] };
       }
       return {
         id,
         title: groupTitle(g.els),
-        type: g.type === 'radio' ? 'scelta_singola' : 'scelta_multipla',
+        type: g.type === 'radio' ? 'single_choice' : 'multi_select',
         options: g.els.map(labelFor),
         els: g.els,
         multi: g.type === 'checkbox',
@@ -427,9 +429,9 @@
   }
 
   // ======================================================================
-  //  STATO, SERIALIZZAZIONE, COMPILAZIONE
+  //  STATE, SERIALIZATION, FILLING
   // ======================================================================
-  // Testo della risposta già presente nella domanda ('' se vuota)
+  // Text of the answer already in the question ('' if empty)
   function currentAnswer(q) {
     if (q.unsupported) return '';
     if (q.parts) {
@@ -445,7 +447,7 @@
       return q.els
         .map((el, k) => {
           if (!isChecked(el)) return null;
-          if (k === q.otherIdx) return 'Altro: ' + (q.otherInput?.value || '');
+          if (k === q.otherIdx) return 'Other: ' + (q.otherInput?.value || '');
           return q.options[k];
         })
         .filter(x => x != null)
@@ -455,7 +457,7 @@
       const sel = q.listbox.querySelector('[role="option"][aria-selected="true"]');
       return sel?.getAttribute('data-value') || '';
     }
-    if (q.type === 'si_no') return q.el.checked ? 'Sì' : '';
+    if (q.type === 'yes_no') return q.el.checked ? 'Yes' : '';
     if (q.el instanceof HTMLSelectElement) {
       return [...q.el.selectedOptions].filter(o => o.value !== '' || o.index > 0).map(o => clean(o.text)).join(', ');
     }
@@ -463,16 +465,16 @@
   }
 
   function serialize(q, imageRefs) {
-    const o = { id: q.id, domanda: q.title, tipo: q.type };
-    if (q.options) o.opzioni = q.options;
-    if (q.otherIdx >= 0) o.ha_opzione_altro = true;
-    if (q.noYear) o.nota = 'La data non richiede l\'anno.';
-    if (q.context) o.contesto = q.context;
-    if (q.required) o.obbligatoria = true;
+    const o = { id: q.id, question: q.title, type: q.type };
+    if (q.options) o.options = q.options;
+    if (q.otherIdx >= 0) o.has_other_option = true;
+    if (q.noYear) o.note = 'The date does not include the year.';
+    if (q.context) o.context = q.context;
+    if (q.required) o.required = true;
     const cur = currentAnswer(q);
-    if (cur) o.risposta_attuale = cur;
+    if (cur) o.current_answer = cur;
     if (q.images?.length) {
-      o.immagini = q.images.map(src => {
+      o.images = q.images.map(src => {
         if (!imageRefs.has(src)) imageRefs.set(src, `IMG${imageRefs.size + 1}`);
         return imageRefs.get(src);
       });
@@ -480,7 +482,7 @@
     return o;
   }
 
-  // Aspetta che una condizione diventi vera, controllando ogni 20 ms (al massimo "ms")
+  // Waits for a condition to become true, checking every 20 ms (at most "ms")
   async function waitFor(cond, ms) {
     const end = Date.now() + ms;
     for (;;) {
@@ -502,14 +504,14 @@
     if (!target) return false;
     fireMouse(target);
     await waitFor(isSelected, 600);
-    await sleep(30); // lascia chiudere il menu
+    await sleep(30); // let the menu close
     return true;
   }
 
   async function fillParts(q, answer) {
     const p = q.parts;
     let ok = false;
-    if (q.type === 'data' || q.type === 'data_ora') {
+    if (q.type === 'date' || q.type === 'date_time') {
       const d = parseDate(answer);
       if (d) {
         if (p.date && d.y) { setValue(p.date, `${d.y}-${d.m}-${d.d}`); ok = true; }
@@ -518,8 +520,8 @@
         if (p.year && d.y) setValue(p.year, d.y);
       }
     }
-    if (q.type !== 'data') {
-      const t = parseTime(q.type === 'data_ora' ? answer.replace(/^\S*\d{4}\S*\s*/, '') : answer);
+    if (q.type !== 'date') {
+      const t = parseTime(q.type === 'date_time' ? answer.replace(/^\S*\d{4}\S*\s*/, '') : answer);
       if (t) {
         let h = t.h;
         if (p.ampm) {
@@ -529,7 +531,7 @@
           const want = opts.find(v => (pm ? /^p/i : /^a/i).test(v));
           if (want) await selectGoogleListbox(p.ampm, want);
         }
-        if (p.hour) setValue(p.hour, q.type === 'durata' ? String(h) : pad2(h));
+        if (p.hour) setValue(p.hour, q.type === 'duration' ? String(h) : pad2(h));
         if (p.minute) setValue(p.minute, pad2(t.min));
         if (p.second) setValue(p.second, pad2(t.s));
         ok = true;
@@ -540,11 +542,11 @@
 
   async function fill(q, a) {
     if (q.unsupported) return false;
-    const answer = clean(a.risposta);
+    const answer = clean(a.answer);
     if (q.parts) return fillParts(q, answer);
 
     if (q.multi) {
-      const choices = Array.isArray(a.scelte) && a.scelte.length ? a.scelte : answer.split(/\s*[,;\n]\s*/);
+      const choices = Array.isArray(a.choices) && a.choices.length ? a.choices : answer.split(/\s*[,;\n]\s*/);
       const want = new Set();
       const unmatched = [];
       for (const c of choices) {
@@ -568,10 +570,10 @@
     }
 
     switch (q.type) {
-      case 'scelta_singola':
-      case 'scala':
-      case 'griglia_scelta': {
-        const i = matchOption(q.options, answer || a.scelte?.[0]);
+      case 'single_choice':
+      case 'scale':
+      case 'grid_choice': {
+        const i = matchOption(q.options, answer || a.choices?.[0]);
         if (i < 0 && q.otherIdx >= 0 && answer) {
           await toggle(q.els[q.otherIdx], true);
           if (q.otherInput) setValue(q.otherInput, answer);
@@ -582,7 +584,7 @@
         if (q.els[i].tagName === 'INPUT') { q.els[i].click(); return q.els[i].checked; }
         return toggle(q.els[i], true);
       }
-      case 'menu_a_tendina': {
+      case 'dropdown': {
         const i = matchOption(q.options, answer);
         if (i < 0) return false;
         if (q.listbox) return selectGoogleListbox(q.listbox, q.options[i]);
@@ -590,26 +592,27 @@
         setValue(q.el, opt.value);
         return true;
       }
-      case 'si_no': {
-        const yes = /^(si|yes|true|vero|1|accetto|ok)\b/.test(norm(answer));
+      case 'yes_no': {
+        // also accepts the Italian words, in case Gemini answers in the language of the form
+        const yes = /^(yes|true|si|vero|1|accetto|accept|agree|ok)\b/.test(norm(answer));
         if (q.el.type === 'checkbox') return toggle(q.el, yes);
         if (yes) q.el.click();
         else q.el.checked = false;
         return true;
       }
-      case 'data': {
+      case 'date': {
         const d = parseDate(answer);
         if (!d || !d.y) return false;
         setValue(q.el, `${d.y}-${d.m}-${d.d}`);
         return true;
       }
-      case 'ora': {
+      case 'time': {
         const t = parseTime(answer);
         if (!t) return false;
         setValue(q.el, `${pad2(t.h)}:${pad2(t.min)}`);
         return true;
       }
-      case 'numero': {
+      case 'number': {
         const num = (answer.match(/-?\d+(?:[.,]\d+)?/) || [''])[0].replace(',', '.');
         if (!num) return false;
         setValue(q.el, num);
@@ -624,35 +627,34 @@
   }
 
   // ======================================================================
-  //  ESECUZIONE (nessun elemento viene mostrato sulla pagina)
+  //  EXECUTION (nothing is ever shown on the page)
   // ======================================================================
   const log = (...a) => console.debug('[GhostAnswer]', ...a);
 
-  // Esito dell'ultima esecuzione: lo mostra il popup (mai la pagina)
+  // Outcome of the last run: shown by the popup (never by the page)
   function saveLastRun(kind, ok, info) {
     try {
       chrome.storage.local.set({ lastRun: { when: Date.now(), kind, ok, info } });
-    } catch { /* estensione aggiornata: ignora */ }
+    } catch { /* extension updated: ignore */ }
   }
 
-  // Invia le domande a Gemini e inserisce le risposte (sovrascrive quelle sbagliate)
-  // ---------- Risposte: cache, richieste in corso, avanzamento ----------
-  // Niente pre-caricamento: si chiede a Gemini solo quando l'utente fa doppio clic o "Compila tutto".
-  // Le risposte già ottenute restano in memoria per questa pagina.
-  // "inflight" ricorda quali domande sono già state chieste e stanno aspettando:
-  // un secondo doppio clic (o "Compila tutto") aspetta quella richiesta invece di farne un'altra.
+  // ---------- Answers: cache, requests in progress, progress ----------
+  // No pre-loading: Gemini is asked only when the user double-clicks or uses "Fill the whole form".
+  // Answers already received stay in memory for this page.
+  // "inflight" remembers which questions have already been asked and are waiting:
+  // a second double-click (or "Fill the whole form") waits for that request instead of making another one.
   const answerCache = new Map();
-  const inflight = new Map(); // firma domanda -> promessa
-  let cancelGen = 0;          // aumenta quando l'utente preme "Annulla"
+  const inflight = new Map(); // question signature -> promise
+  let cancelGen = 0;          // increases when the user presses "Cancel"
   const sig = q => [q.title, q.type, (q.options || []).join('§')].join('|');
 
   const progress = status => {
-    try { chrome.runtime.sendMessage({ type: 'GFF_PROGRESS', status }).catch(() => {}); } catch { /* scollegato */ }
+    try { chrome.runtime.sendMessage({ type: 'GFF_PROGRESS', status }).catch(() => {}); } catch { /* disconnected */ }
   };
 
-  // Chi aspetta la risposta di una domanda specifica (firma -> lista di funzioni)
+  // Who is waiting for the answer to a specific question (signature -> list of functions)
   const waiters = new Map();
-  const partialHandlers = new Map(); // id richiesta -> funzione che riceve le risposte in streaming
+  const partialHandlers = new Map(); // request id -> function receiving the streamed answers
   let reqCounter = 0;
 
   function storeAnswer(q, a) {
@@ -664,7 +666,7 @@
     }
   }
 
-  // Avvia (se serve) le richieste per queste domande. Non aspetta: le risposte arrivano una per una.
+  // Starts (if needed) the requests for these questions. Doesn't wait: answers arrive one by one.
   function requestAnswers(qs, kind) {
     const toAsk = qs.filter(q => !answerCache.has(sig(q)) && !inflight.has(sig(q)));
     if (!toAsk.length) return;
@@ -683,19 +685,19 @@
       reqId,
       payload: { form: formInfo(), questions: payloadQs, images: [...imageRefs].map(([url, ref]) => ({ ref, url })) }
     });
-    // rete di sicurezza: se l'estensione non risponde affatto, la richiesta non resta appesa
-    const guard = new Promise((_, rej) => setTimeout(() => rej(new Error('Nessuna risposta: riprova.')), 120000));
+    // safety net: if the extension doesn't respond at all, the request doesn't hang forever
+    const guard = new Promise((_, rej) => setTimeout(() => rej(new Error('No response: try again.')), 120000));
     const p = Promise.race([ask, guard])
       .catch(e => {
-        // il servizio dell'estensione si è chiuso o riavviato a metà richiesta
+        // the extension's service closed or restarted in the middle of the request
         if (/message port closed|Receiving end does not exist|Could not establish connection|context invalidated/i.test(e?.message || '')) {
-          throw new Error('Connessione con l\'estensione interrotta: riprova.');
+          throw new Error('Connection with the extension interrupted: try again.');
         }
         throw e;
       })
       .then(resp => {
-        if (!resp?.ok) throw Object.assign(new Error(resp?.error || 'Errore sconosciuto.'), { cancelled: resp?.cancelled });
-        partialHandlers.get(reqId)?.(resp.answers); // eventuali risposte non ancora arrivate in streaming
+        if (!resp?.ok) throw Object.assign(new Error(resp?.error || 'Unknown error.'), { cancelled: resp?.cancelled });
+        partialHandlers.get(reqId)?.(resp.answers); // any answers that didn't arrive through the stream
       })
       .finally(() => {
         partialHandlers.delete(reqId);
@@ -705,7 +707,7 @@
     toAsk.forEach(q => inflight.set(sig(q), p));
   }
 
-  // Restituisce la risposta di una domanda appena disponibile (null se Gemini non l'ha data)
+  // Returns the answer to a question as soon as it is available (null if Gemini didn't give one)
   function answerFor(q) {
     if (answerCache.has(sig(q))) return Promise.resolve(answerCache.get(sig(q)));
     const req = inflight.get(sig(q));
@@ -717,24 +719,24 @@
     });
   }
 
-  // Sovraccarico: si ferma tutto e si riparte da zero (nessuna risposta o richiesta rimasta in memoria)
+  // Overload: stop everything and start again from scratch (no answer or request kept in memory)
   function resetPage() {
-    cancelGen++;          // interrompe le compilazioni in corso
-    inflight.clear();     // dimentica le richieste in attesa
-    answerCache.clear();  // dimentica le risposte già ricevute
+    cancelGen++;          // interrupts the filling in progress
+    inflight.clear();     // forgets the pending requests
+    answerCache.clear();  // forgets the answers already received
     waiters.clear();
     partialHandlers.clear();
     busyItems.clear();
     busyAll = false;
-    log('ripartito da zero dopo un sovraccarico');
+    log('restarted from scratch after an overload');
   }
 
-  // Chiede (se serve) e compila ogni domanda appena arriva la sua risposta, aggiornando il popup
+  // Asks (if needed) and fills in each question as soon as its answer arrives, updating the popup
   async function answerQuestions(questions, kind) {
     const askable = questions.filter(q => !q.unsupported);
     if (!askable.length) return { total: 0, filled: 0, corrected: 0 };
     const gen = cancelGen;
-    const cancelled = () => Object.assign(new Error('Annullato.'), { cancelled: true });
+    const cancelled = () => Object.assign(new Error('Cancelled.'), { cancelled: true });
 
     const needed = askable.filter(q => !answerCache.has(sig(q))).length;
     if (!needed) progress({ reset: true, busy: true, phase: 'filling', kind, done: 0, total: askable.length, startedAt: Date.now() });
@@ -747,16 +749,16 @@
     for (const q of askable) {
       let a = null;
       try {
-        a = await answerFor(q); // arriva in streaming: si compila mentre Gemini scrive le altre
+        a = await answerFor(q); // streamed: we fill in while Gemini writes the others
       } catch (e) {
-        firstError = e; // errore della richiesta (sovraccarico, chiave, ecc.): inutile aspettare le altre
+        firstError = e; // request error (overload, key, etc.): no point waiting for the others
         break;
       }
       if (gen !== cancelGen) throw cancelled();
       if (a) {
         const before = currentAnswer(q);
         let ok = false;
-        try { ok = await fill(q, { ...a, id: q.id }); } catch (e) { log('errore compilazione', q.id, e); }
+        try { ok = await fill(q, { ...a, id: q.id }); } catch (e) { log('fill error', q.id, e); }
         if (ok) {
           filled++;
           if (before && norm(before) !== norm(currentAnswer(q))) corrected++;
@@ -771,19 +773,19 @@
     return { total: askable.length, filled, corrected };
   }
 
-  // ---------- Compila tutto il modulo ----------
+  // ---------- Fill the whole form ----------
   async function runAll() {
-    if (busyAll) return { ok: false, error: 'Già in esecuzione.' };
+    if (busyAll) return { ok: false, error: 'Already running.' };
     busyAll = true;
     try {
       const all = IS_GFORM ? extractGoogleForm() : extractGenericForm();
-      if (!all.some(q => !q.unsupported)) throw new Error('Nessuna domanda trovata in questa pagina.');
-      const r = await answerQuestions(all, 'compila tutto');
-      saveLastRun('compila tutto', true, `Inserite ${r.filled} risposte su ${r.total}.`);
+      if (!all.some(q => !q.unsupported)) throw new Error('No questions found on this page.');
+      const r = await answerQuestions(all, 'fill all');
+      saveLastRun('fill all', true, `Filled in ${r.filled} of ${r.total} answers.`);
       return { ok: true, ...r };
     } catch (e) {
       log(e);
-      saveLastRun('compila tutto', false, e.message || String(e));
+      saveLastRun('fill all', false, e.message || String(e));
       progress({ busy: false, phase: e.cancelled ? 'cancelled' : 'error', message: e.message || String(e), endedAt: Date.now() });
       return { ok: false, error: e.message || String(e) };
     } finally {
@@ -791,7 +793,7 @@
     }
   }
 
-  // ---------- Doppio clic: una sola domanda ----------
+  // ---------- Double-click: a single question ----------
   function questionsForTarget(target) {
     if (IS_GFORM) {
       const item = target.closest('div[role="listitem"]');
@@ -799,7 +801,7 @@
       const idx = gItems().indexOf(item);
       return { key: item, qs: idx >= 0 ? extractGItem(item, idx) : [] };
     }
-    // form generici: individua il campo a cui si riferisce il clic
+    // generic forms: find the field the click refers to
     let field = target.closest('input, select, textarea');
     if (!field) {
       const label = target.closest('label');
@@ -818,11 +820,11 @@
     if (busyItems.has(key)) return;
     busyItems.add(key);
     try {
-      const r = await answerQuestions(qs, 'doppio clic');
-      saveLastRun('doppio clic', r.filled === r.total, r.filled === r.total ? 'Risposta inserita.' : 'Risposta ricevuta ma non inserita in questo tipo di domanda.');
+      const r = await answerQuestions(qs, 'double-click');
+      saveLastRun('double-click', r.filled === r.total, r.filled === r.total ? 'Answer filled in.' : 'Answer received but not filled in for this question type.');
     } catch (e) {
       log(e);
-      saveLastRun('doppio clic', false, e.message || String(e));
+      saveLastRun('double-click', false, e.message || String(e));
       progress({ busy: false, phase: e.cancelled ? 'cancelled' : 'error', message: e.message || String(e), endedAt: Date.now() });
     } finally {
       busyItems.delete(key);
@@ -835,7 +837,7 @@
     if (ch.dblClick) dblClickEnabled = ch.dblClick.newValue !== false;
   });
 
-  // Al primo clic su una domanda "scalda" la connessione: il doppio clic che segue parte subito
+  // On the first click on a question, "warm up" the connection: the double-click that follows starts at once
   let lastWarm = 0;
   document.addEventListener(
     'mousedown',
@@ -846,7 +848,7 @@
       const inQuestion = IS_GFORM ? t.closest('div[role="listitem"]') : t.closest('label, fieldset, input, select, textarea');
       if (!inQuestion) return;
       lastWarm = Date.now();
-      try { chrome.runtime.sendMessage({ type: 'GFF_WARM' }).catch(() => {}); } catch { /* scollegato */ }
+      try { chrome.runtime.sendMessage({ type: 'GFF_WARM' }).catch(() => {}); } catch { /* disconnected */ }
     },
     true
   );
@@ -857,11 +859,11 @@
       if (!dblClickEnabled || !alive()) return;
       const t = e.target;
       if (!(t instanceof Element)) return;
-      // nei campi di testo il doppio clic serve a selezionare le parole
+      // in text fields double-click is used to select words
       if (t.closest('textarea, [contenteditable="true"]') || (t.matches('input') && !/^(radio|checkbox)$/i.test(t.type))) return;
       const { key, qs } = questionsForTarget(t);
       if (!key || !qs.length) return;
-      // toglie subito l'evidenziazione del testo creata dal doppio clic
+      // immediately remove the text highlight created by the double-click
       window.getSelection()?.removeAllRanges();
       runSingle(key, qs);
     },

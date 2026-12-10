@@ -1,16 +1,16 @@
 ---
-name: Proposta di funzionalità
-about: Un'idea per migliorare GhostAnswer
+name: Feature request
+about: An idea to improve GhostAnswer
 title: "[Idea] "
 labels: enhancement
 ---
 
-**Il problema**
-Che cosa vorresti fare che oggi non è possibile o è scomodo?
+**The problem**
+What would you like to do that is impossible or awkward today?
 
-**La soluzione che proponi**
+**The solution you propose**
 
-**Alternative considerate**
+**Alternatives considered**
 
-**Note**
-Ricorda il principio del progetto: l'estensione non deve aggiungere nulla di visibile alla pagina del modulo.
+**Notes**
+Remember the project's principle: the extension must not add anything visible to the form page.

@@ -1,43 +1,44 @@
-# Contribuire a GhostAnswer
+# Contributing to GhostAnswer
 
-Grazie per l'interesse! Segnalazioni, idee e pull request sono benvenute.
+Thanks for your interest! Bug reports, ideas and pull requests are welcome.
 
-## Prima di iniziare
+## Before you start
 
-- **Non includere mai una chiave API** in commit, issue, screenshot o log. `extension/config.js` è già escluso da `.gitignore`: controlla con `git status` prima di ogni commit.
-- Per bug e proposte apri prima una issue, così possiamo discutere l'approccio.
+- **Never include an API key** in commits, issues, screenshots or logs. `extension/config.js` is already excluded by `.gitignore`: check with `git status` before every commit.
+- For bugs and proposals, open an issue first so we can discuss the approach.
 
-## Ambiente di sviluppo
+## Development setup
 
-Non serve nessun passaggio di build: l'estensione è JavaScript puro.
+No build step is needed: the extension is plain JavaScript.
 
-1. `cp extension/config.example.js extension/config.js` e inserisci la tua chiave.
-2. Carica la cartella `extension/` da `chrome://extensions` (Modalità sviluppatore → Carica estensione non pacchettizzata).
-3. Dopo ogni modifica premi ↻ sulla scheda dell'estensione e ricarica la pagina del modulo.
+1. `cp extension/config.example.js extension/config.js` and add your key.
+2. Load the `extension/` folder from `chrome://extensions` (Developer mode → Load unpacked).
+3. After every change press ↻ on the extension card and reload the form page.
 
-Dove guardare i log:
-- **Pagina del modulo**: F12 → Console (messaggi `[GhostAnswer]`).
+Where to find the logs:
+- **Form page**: F12 → Console (`[GhostAnswer]` messages).
 - **Service worker**: `chrome://extensions` → GhostAnswer → "service worker".
 
-## Linee guida
+## Guidelines
 
-- **Niente sulla pagina**: l'estensione non deve aggiungere elementi, stili o testi visibili al modulo. Stato ed errori vanno nel popup o nella console.
-- **Testi dell'interfaccia in italiano**, brevi e chiari.
-- **Niente dipendenze esterne** se non strettamente necessarie.
-- Codice leggibile, con commenti dove la logica non è ovvia (in particolare per il DOM di Google Moduli).
-- Se cambi il comportamento, aggiorna il `README.md` e aggiungi una voce in `CHANGELOG.md`.
+- **Nothing on the page**: the extension must not add visible elements, styles or text to the form. Status and errors go to the popup or the console.
+- **Interface text in English**, short and clear.
+- **Keep Google Forms detection multilingual**: the patterns in `content.js` that match page text (grid cells, date/time fields, file upload) must keep working with forms in any interface language.
+- **No external dependencies** unless strictly necessary.
+- Readable code, with comments where the logic isn't obvious (especially for the Google Forms DOM).
+- If you change the behaviour, update `README.md` and add an entry to `CHANGELOG.md`.
 
-## Prima di aprire una pull request
+## Before opening a pull request
 
-Prova almeno questi casi sul modulo creato da `tools/crea-modulo-di-prova.gs`:
+Test at least these cases on the form created by `tools/create-test-form.gs`:
 
-- [ ] Doppio clic su una domanda di ogni tipo
-- [ ] "Compila tutto il modulo" su ogni sezione
-- [ ] Risposte sbagliate già presenti vengono sovrascritte
-- [ ] Il doppio clic dentro un campo di testo seleziona la parola (non risponde)
-- [ ] Il popup mostra avanzamento, esito ed eventuali errori
-- [ ] Nessun elemento aggiunto alla pagina
+- [ ] Double-click on a question of each type
+- [ ] "Fill the whole form" on each section
+- [ ] Wrong answers already present are overwritten
+- [ ] Double-click inside a text field selects the word (doesn't answer)
+- [ ] The popup shows progress, outcome and any errors
+- [ ] No elements added to the page
 
-## Segnalare un bug
+## Reporting a bug
 
-Usa il modello "Segnalazione bug" e indica: versione dell'estensione, versione di Chrome, effort selezionato, tipo di domanda e il messaggio esatto mostrato nel popup.
+Use the "Bug report" template and include: extension version, Chrome version, selected effort, question type and the exact message shown in the popup.

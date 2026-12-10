@@ -5,150 +5,150 @@
 <h1 align="center">GhostAnswer</h1>
 
 <p align="center">
-  <b>L'agente invisibile che risponde per te.</b><br>
-  Estensione per Chrome che compila Google Moduli e form web usando l'API di Gemini.
+  <b>The invisible agent that answers for you.</b><br>
+  A Chrome extension that fills in Google Forms and web forms using the Gemini API.
 </p>
 
 <p align="center">
-  <img alt="Licenza MIT" src="https://img.shields.io/badge/licenza-MIT-blue">
+  <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4">
   <img alt="Gemini API" src="https://img.shields.io/badge/API-Gemini-8E75B2">
 </p>
 
-> **English summary** — GhostAnswer is a Manifest V3 Chrome extension that answers Google Forms (and regular HTML forms) with the Gemini API. Double-click a question to answer just that one, or use "Fill the whole form" from the popup. Answers stream in as Gemini writes them, nothing is drawn on the page, and wrong existing answers are overwritten. You bring your own Gemini API key. The UI is in Italian.
-
 ---
 
-## Funzionalità
+## Features
 
-- **Doppio clic su una domanda** → risponde solo a quella.
-- **"Compila tutto il modulo"** dal popup (o <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>) → risponde a tutta la pagina.
-- **Risposte in streaming**: ogni risposta viene inserita appena Gemini la scrive, senza aspettare le altre.
-- **Nessun elemento sulla pagina**: niente pulsanti, riquadri o avvisi. Stato e avanzamento si vedono solo nel popup.
-- **Sovrascrive le risposte sbagliate**: le domande già compilate vengono ricontrollate e corrette se serve.
-- **Effort regolabile dal popup**: ⚡ Istantaneo, Veloce, Bilanciato, Preciso.
-- **Immagini nelle domande** inviate a Gemini (anche quelle in un blocco immagine sopra la domanda).
-- **Resistente al sovraccarico**: se un modello è saturo passa subito a un altro; se Gemini non risponde ferma tutto e riparte da zero.
-- Funziona anche sui **form HTML** di altri siti. Password, carte di pagamento, IBAN e codici OTP vengono sempre ignorati.
-- **Non invia mai il modulo**: il pulsante "Invia" lo premi tu.
+- **Double-click a question** → answers only that one.
+- **"Fill the whole form"** from the popup (or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>) → answers the whole page.
+- **Streaming answers**: each answer is filled in as soon as Gemini writes it, without waiting for the others.
+- **Nothing on the page**: no buttons, boxes or notices. Status and progress are shown only in the popup.
+- **Overwrites wrong answers**: questions that are already filled in are checked again and corrected if needed.
+- **Adjustable effort from the popup**: ⚡ Instant, Fast, Balanced, Precise.
+- **Images in questions** are sent to Gemini (including those in an image block above the question).
+- **Resilient to overload**: if a model is saturated it switches to another one at once; if Gemini doesn't respond it stops everything and starts again from scratch.
+- Also works on **HTML forms** on other sites. Passwords, payment cards, IBANs and OTP codes are always skipped.
+- **Never submits the form**: you press the "Submit" button yourself.
 
-## Tipi di domanda supportati (Google Moduli)
+## Supported question types (Google Forms)
 
-| Tipo | Supporto |
+| Type | Support |
 |---|---|
-| Risposta breve (testo, email, numero, URL) | ✅ |
-| Paragrafo | ✅ |
-| Scelta multipla (anche con "Altro") | ✅ |
-| Caselle di controllo (anche con "Altro") | ✅ |
-| Menu a tendina | ✅ |
-| Scala lineare e Valutazione (stelle, cuori…) | ✅ |
-| Griglia a scelta multipla / con caselle | ✅ (una risposta per riga) |
-| Data (con o senza anno), Data e ora, Ora, Durata | ✅ |
-| Caricamento file | ❌ (va fatto a mano) |
+| Short answer (text, email, number, URL) | ✅ |
+| Paragraph | ✅ |
+| Multiple choice (including "Other") | ✅ |
+| Checkboxes (including "Other") | ✅ |
+| Dropdown | ✅ |
+| Linear scale and Rating (stars, hearts…) | ✅ |
+| Multiple choice grid / Checkbox grid | ✅ (one answer per row) |
+| Date (with or without year), Date and time, Time, Duration | ✅ |
+| File upload | ❌ (must be done by hand) |
 
-## Installazione
+Forms can be in any language: open answers are written in the language of the form.
 
-Ti serve una chiave API di Gemini, gratuita: la crei su **https://aistudio.google.com/apikey** con un normale account Google, senza carta di credito.
+## Installation
+
+You need a Gemini API key, which is free: create it at **https://aistudio.google.com/apikey** with a regular Google account, no credit card required.
 
 ```bash
 git clone https://github.com/Gabriele-Cortii/GhostAnswer.git
 cd GhostAnswer/extension
-cp config.example.js config.js     # su Windows: copy config.example.js config.js
+cp config.example.js config.js     # on Windows: copy config.example.js config.js
 ```
 
-1. Apri `extension/config.js` e incolla la chiave al posto di `INCOLLA_QUI_LA_TUA_CHIAVE`.
-2. In Chrome vai su `chrome://extensions` e attiva **Modalità sviluppatore**.
-3. Clicca **Carica estensione non pacchettizzata** e scegli la cartella **`extension`**.
-4. Fissa l'icona di GhostAnswer nella barra (icona del puzzle → puntina).
+1. Open `extension/config.js` and paste your key in place of `PASTE_YOUR_KEY_HERE`.
+2. In Chrome go to `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the **`extension`** folder.
+4. Pin the GhostAnswer icon to the toolbar (puzzle icon → pin).
 
-> `config.js` è escluso da `.gitignore`: la tua chiave non finirà mai nella repository.
+> `config.js` is excluded by `.gitignore`: your key will never end up in the repository.
 
-## Uso
+## Usage
 
-| Azione | Cosa succede |
+| Action | What happens |
 |---|---|
-| Doppio clic sul **testo** di una domanda | Risponde solo a quella domanda |
-| Popup → **Compila tutto il modulo** | Risponde a tutte le domande della pagina |
-| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | Come "Compila tutto" (modificabile da `chrome://extensions/shortcuts`) |
-| Popup → **Annulla** | Interrompe la richiesta in corso |
+| Double-click the **text** of a question | Answers only that question |
+| Popup → **Fill the whole form** | Answers every question on the page |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | Same as "Fill the whole form" (can be changed at `chrome://extensions/shortcuts`) |
+| Popup → **Cancel** | Stops the request in progress |
 
-Nei campi di testo il doppio clic resta quello normale (selezione di una parola). Nei moduli su più sezioni ripeti l'operazione su ogni sezione.
+In text fields double-click keeps its normal behaviour (selecting a word). In forms with several sections, repeat the operation on each section.
 
 ### Effort
 
-| Livello | Modello | Quando usarlo |
+| Level | Model | When to use it |
 |---|---|---|
-| ⚡ Istantaneo | Flash-Lite, ragionamento minimo | Doppio clic, domande semplici, dati personali |
-| Veloce | Flash, ragionamento basso | La maggior parte dei moduli |
-| Bilanciato | Flash, ragionamento medio | Quiz con domande più difficili (predefinito) |
-| Preciso | Flash, ragionamento alto | Quiz difficili; il più lento |
+| ⚡ Instant | Flash-Lite, minimal reasoning | Double-click, simple questions, personal details |
+| Fast | Flash, low reasoning | Most forms |
+| Balanced | Flash, medium reasoning | Quizzes with harder questions (default) |
+| Precise | Flash, high reasoning | Hard quizzes; the slowest |
 
-### Opzioni
+### Options
 
-Dalla pagina Opzioni puoi impostare il modello (con elenco dei modelli disponibili per la tua chiave), la temperatura, le **informazioni su di te** usate per i campi personali (se mancano, il campo resta vuoto: i dati non vengono inventati), istruzioni aggiuntive e il doppio clic.
+On the Options page you can set the model (with a list of the models available for your key), the temperature, **information about you** used for personal fields (if something is missing, the field stays empty: data is never made up), additional instructions and double-click.
 
-## Come funziona
+## How it works
 
 ```
-pagina del modulo (content.js)                 service worker (background.js)              Gemini API
-─────────────────────────────                  ──────────────────────────────              ──────────
-legge le domande dal DOM  ──GFF_ASK──────────▶  coda (3 per scheda, 4 in tutto)
+form page (content.js)                         service worker (background.js)              Gemini API
+──────────────────────                         ──────────────────────────────              ──────────
+reads questions from the DOM  ──GFF_ASK──────▶ queue (3 per tab, 4 in total)
                                                streamGenerateContent (SSE)  ─────────────▶
-inserisce ogni risposta   ◀──GFF_PARTIAL──────  parser incrementale del JSON  ◀── risposte
-avanzamento ──GFF_PROGRESS──▶ chrome.storage.session ──▶ popup (barra di avanzamento)
+fills in each answer          ◀──GFF_PARTIAL── incremental JSON parser      ◀── answers
+progress ──GFF_PROGRESS──▶ chrome.storage.session ──▶ popup (progress bar)
 ```
 
-- **content.js** riconosce i tipi di domanda di Google Moduli (ruoli ARIA: `listitem`, `radio`, `checkbox`, `listbox`…) e dei form HTML, e compila i campi simulando input reali.
-- **background.js** è l'unico punto che usa la chiave. Usa `responseSchema` per avere JSON strutturato e lo streaming per inoltrare ogni risposta appena è completa.
-- **Sovraccarico**: un 503 da Google mette il modello "in pausa" per 60 s e passa subito a un modello alternativo. Se Gemini non risponde entro un tempo che dipende dall'effort (15–60 s), oppure se tutti i modelli sono saturi, tutte le richieste vengono interrotte, la coda si svuota e la richiesta successiva riparte da zero.
+- **content.js** recognises Google Forms question types (ARIA roles: `listitem`, `radio`, `checkbox`, `listbox`…) and HTML forms, and fills in the fields by simulating real input. It recognises Google Forms pages in several interface languages.
+- **background.js** is the only place that uses the key. It uses `responseSchema` to get structured JSON and streaming to forward each answer as soon as it is complete.
+- **Overload**: a 503 from Google "pauses" the model for 60 s and switches immediately to an alternative model. If Gemini doesn't respond within a time that depends on the effort (15–60 s), or if all models are saturated, every request is stopped, the queue is emptied and the next request starts from scratch.
 
-## Struttura della repository
+## Repository layout
 
 ```
-extension/            ← la cartella da caricare in Chrome
-  manifest.json       configurazione (Manifest V3)
-  config.example.js   modello per config.js (la chiave API)
-  background.js       chiamate a Gemini, coda, streaming, gestione errori
-  content.js          lettura delle domande e compilazione dei campi
-  popup.html/js       pannello dell'estensione (Compila tutto, Effort, avanzamento)
-  options.html/js     impostazioni
-  ui.css              stile di popup e opzioni
-  icons/              icone
+extension/            ← the folder to load in Chrome
+  manifest.json       configuration (Manifest V3)
+  config.example.js   template for config.js (the API key)
+  background.js       Gemini calls, queue, streaming, error handling
+  content.js          reading the questions and filling in the fields
+  popup.html/js       extension panel (Fill the whole form, Effort, progress)
+  options.html/js     settings
+  ui.css              popup and options styles
+  icons/              icons
 tools/
-  crea-modulo-di-prova.gs   script Google Apps Script che crea un modulo di prova con tutti i tipi di domanda
+  create-test-form.gs   Google Apps Script that creates a test form with every question type
 ```
 
-## Provare l'estensione
+## Trying the extension
 
-`tools/crea-modulo-di-prova.gs` crea nel tuo Google Drive un quiz con un esempio di ogni tipo di domanda:
+`tools/create-test-form.gs` creates a quiz in your Google Drive with one example of each question type:
 
-1. Vai su https://script.google.com → **Nuovo progetto**, incolla lo script e salva.
-2. Esegui la funzione `creaModuloDiProva` e autorizza l'accesso.
-3. Nel **Log di esecuzione** trovi il link per compilare il modulo.
+1. Go to https://script.google.com → **New project**, paste the script and save.
+2. Run the `createTestForm` function and authorize access.
+3. The **Execution log** contains the link to fill in the form.
 
-## Privacy e sicurezza
+## Privacy and security
 
-- Il testo delle domande, le risposte già presenti, le immagini delle domande e le informazioni del profilo vengono inviati a Google tramite l'API Gemini. Si applicano i [termini dell'API Gemini](https://ai.google.dev/gemini-api/terms).
-- La chiave è usata solo dal service worker dell'estensione e non viene mai passata alla pagina.
-- **Non pubblicare mai `config.js`.** Se distribuisci l'estensione con una chiave dentro, chiunque abbia i file può leggerla: usa una chiave dedicata, sul piano gratuito, e cancellala da AI Studio se sospetti un abuso.
-- Per segnalare un problema di sicurezza leggi [SECURITY.md](SECURITY.md).
+- The text of the questions, the answers already present, the question images and your profile information are sent to Google through the Gemini API. The [Gemini API terms](https://ai.google.dev/gemini-api/terms) apply.
+- The key is used only by the extension's service worker and is never passed to the page.
+- **Never publish `config.js`.** If you distribute the extension with a key inside, anyone who has the files can read it: use a dedicated key on the free tier, and delete it from AI Studio if you suspect abuse.
+- To report a security issue, read [SECURITY.md](SECURITY.md).
 
-## Uso responsabile
+## Responsible use
 
-GhostAnswer è uno strumento di automazione: controlla sempre le risposte prima di inviare un modulo. Non usarlo dove l'aiuto di un'AI non è consentito (esami, verifiche, concorsi, quiz valutati) o in violazione dei termini del sito che stai usando. La responsabilità dell'uso è di chi lo usa.
+GhostAnswer is an automation tool: always check the answers before submitting a form. Don't use it where AI help is not allowed (exams, tests, competitions, graded quizzes) or in violation of the terms of the site you are using. Users are responsible for how they use it.
 
-## Limitazioni note
+## Known limitations
 
-- Google cambia periodicamente la struttura di Google Moduli: se un tipo di domanda smette di essere riconosciuto, il punto da aggiornare è `extractGItem()` in `content.js`.
-- Le domande con caricamento di file non vengono compilate.
-- Sul piano gratuito dell'API ci sono limiti di richieste al minuto e al giorno.
+- Google periodically changes the structure of Google Forms: if a question type is no longer recognised, the place to update is `extractGItem()` in `content.js`.
+- File upload questions are not filled in.
+- The free tier of the API has per-minute and per-day request limits.
 
-## Contribuire
+## Contributing
 
-Le pull request sono benvenute: leggi [CONTRIBUTING.md](CONTRIBUTING.md). Le modifiche sono elencate in [CHANGELOG.md](CHANGELOG.md).
+Pull requests are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
-## Licenza
+## License
 
 [MIT](LICENSE) © 2026 Gabriele Corti.
 
-Google, Google Moduli (Google Forms), Chrome e Gemini sono marchi di Google LLC. Questo progetto è indipendente e non è affiliato né approvato da Google.
+Google, Google Forms, Chrome and Gemini are trademarks of Google LLC. This project is independent and is not affiliated with or endorsed by Google.

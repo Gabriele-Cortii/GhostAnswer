@@ -1,14 +1,14 @@
-// Service worker: unico punto che parla con l'API di Gemini (la chiave non passa mai alla pagina).
+// Service worker: the only place that talks to the Gemini API (the key never reaches the page).
 
-// La chiave sta in config.js (escluso dalla repository). Se manca, l'estensione parte comunque
-// e il popup segnala che non è configurata.
-try { importScripts('config.js'); } catch { /* config.js assente */ }
+// The key lives in config.js (excluded from the repository). If it is missing, the extension
+// still starts and the popup reports that it is not configured.
+try { importScripts('config.js'); } catch { /* config.js missing */ }
 function readKey() {
   try { if (self.GHOSTANSWER_API_KEY) return String(self.GHOSTANSWER_API_KEY).trim(); } catch { /* */ }
-  try { return String(API_KEY).trim(); } catch { return ''; } // formato delle versioni precedenti
+  try { return String(API_KEY).trim(); } catch { return ''; } // format used by older versions
 }
 const GA_KEY = readKey();
-const GA_HAS_KEY = !!GA_KEY && !GA_KEY.startsWith('INCOLLA');
+const GA_HAS_KEY = !!GA_KEY && !/^(PASTE_|INCOLLA)/.test(GA_KEY);
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -18,7 +18,7 @@ const DEFAULTS = {
   profile: '',
   instructions: '',
   dblClick: true,
-  // Effort: MINIMAL = Istantaneo (Flash-Lite), LOW = Veloce, MEDIUM = Bilanciato, HIGH = Preciso
+  // Effort: MINIMAL = Instant (Flash-Lite), LOW = Fast, MEDIUM = Balanced, HIGH = Precise
   thinking: 'MEDIUM'
 };
 
@@ -31,55 +31,55 @@ async function getSettings() {
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    risposte: {
+    answers: {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
         properties: {
-          id: { type: 'STRING', description: "L'id della domanda, copiato esattamente." },
-          risposta: { type: 'STRING', description: 'Risposta testuale, oppure il testo esatto dell\'opzione scelta.' },
-          scelte: {
+          id: { type: 'STRING', description: 'The question id, copied exactly.' },
+          answer: { type: 'STRING', description: 'Text answer, or the exact text of the chosen option.' },
+          choices: {
             type: 'ARRAY',
             items: { type: 'STRING' },
-            description: 'Per scelta_multipla: i testi esatti delle opzioni da selezionare.'
+            description: 'For multi_select: the exact texts of the options to select.'
           }
         },
-        required: ['id', 'risposta']
+        required: ['id', 'answer']
       }
     }
   },
-  required: ['risposte']
+  required: ['answers']
 };
 
 function buildSystemPrompt(s) {
   let txt =
-    'Sei un assistente che compila moduli online per conto dell\'utente.\n' +
-    'Regole:\n' +
-    '- Rispondi a OGNI domanda ricevuta, usando lo stesso id.\n' +
-    '- scelta_singola, menu_a_tendina, scala, griglia_scelta, si_no: "risposta" = testo ESATTO di UNA delle opzioni.\n' +
-    '- scelta_multipla, griglia_caselle: metti in "scelte" i testi ESATTI di tutte le opzioni corrette (anche una sola).\n' +
-    '- Se c\'è ha_opzione_altro e nessuna opzione è adatta, scrivi in "risposta" il testo libero da mettere in "Altro".\n' +
-    '- scala: le opzioni sono numeri; il significato degli estremi è nel contesto.\n' +
-    '- griglia_*: ogni riga è una domanda separata; il titolo indica la riga.\n' +
-    '- data: AAAA-MM-GG; data_ora: AAAA-MM-GG HH:MM; ora: HH:MM (24 ore); durata: HH:MM:SS; numero: solo cifre.\n' +
-    '- Se una domanda ha "immagini", guarda le immagini allegate con quei nomi (IMG1, IMG2…).\n' +
-    '- Nei quiz scegli la risposta corretta. Rispondi in modo diretto, senza spiegazioni.\n' +
-    '- Se c\'è "risposta_attuale", verificala: se è corretta ripetila identica; se è sbagliata o incompleta dai quella corretta (verrà sovrascritta).\n' +
-    '- Per i dati personali già compilati dall\'utente (nome, email, telefono…) mantieni la risposta_attuale, salvo che contraddica il profilo.\n' +
-    '- Per le domande aperte scrivi una risposta naturale e pertinente, nella lingua del modulo.\n' +
-    '- Se la domanda chiede dati personali, usa SOLO le informazioni del profilo utente; se mancano, lascia "risposta" vuota.\n' +
-    '- Non inventare dati personali (nomi, email, telefoni, indirizzi).';
-  if (s.profile.trim()) txt += '\n\nProfilo dell\'utente:\n' + s.profile.trim();
-  if (s.instructions.trim()) txt += '\n\nIstruzioni aggiuntive dell\'utente:\n' + s.instructions.trim();
+    'You are an assistant that fills in online forms on behalf of the user.\n' +
+    'Rules:\n' +
+    '- Answer EVERY question you receive, using the same id.\n' +
+    '- single_choice, dropdown, scale, grid_choice, yes_no: "answer" = the EXACT text of ONE of the options.\n' +
+    '- multi_select, grid_checkbox: put in "choices" the EXACT texts of all the correct options (even if only one).\n' +
+    '- If has_other_option is set and no option fits, write in "answer" the free text to put in "Other".\n' +
+    '- scale: the options are numbers; the meaning of the endpoints is in the context.\n' +
+    '- grid_*: each row is a separate question; the title names the row.\n' +
+    '- date: YYYY-MM-DD; date_time: YYYY-MM-DD HH:MM; time: HH:MM (24-hour); duration: HH:MM:SS; number: digits only.\n' +
+    '- If a question has "images", look at the attached images with those names (IMG1, IMG2…).\n' +
+    '- In quizzes pick the correct answer. Answer directly, without explanations.\n' +
+    '- If there is a "current_answer", check it: if it is correct repeat it exactly; if it is wrong or incomplete give the correct one (it will be overwritten).\n' +
+    '- For personal data the user has already filled in (name, email, phone…) keep the current_answer, unless it contradicts the profile.\n' +
+    '- For open questions write a natural, relevant answer, in the language of the form.\n' +
+    '- If the question asks for personal data, use ONLY the information in the user profile; if it is missing, leave "answer" empty.\n' +
+    '- Never make up personal data (names, emails, phone numbers, addresses).';
+  if (s.profile.trim()) txt += '\n\nUser profile:\n' + s.profile.trim();
+  if (s.instructions.trim()) txt += '\n\nAdditional instructions from the user:\n' + s.instructions.trim();
   return txt;
 }
 
 function buildUserPrompt(form, questions) {
   return (
-    `Modulo: ${form.title || '(senza titolo)'}\n` +
-    (form.description ? `Descrizione: ${form.description}\n` : '') +
-    `Pagina: ${form.url}\n\n` +
-    'Domande (JSON):\n' +
+    `Form: ${form.title || '(untitled)'}\n` +
+    (form.description ? `Description: ${form.description}\n` : '') +
+    `Page: ${form.url}\n\n` +
+    'Questions (JSON):\n' +
     JSON.stringify(questions)
   );
 }
@@ -88,24 +88,24 @@ function cleanModel(model) {
   return (model || DEFAULTS.model).trim().replace(/^models\//, '');
 }
 
-// Tempo massimo per ricevere i primi dati: dipende da quanto Gemini deve ragionare
-const FIRST_BYTE_TIMEOUT_MS = 45000; // valore predefinito
+// Maximum wait for the first data: depends on how much Gemini has to think
+const FIRST_BYTE_TIMEOUT_MS = 45000; // default value
 const FIRST_BYTE_BY_EFFORT = { MINIMAL: 15000, LOW: 25000, MEDIUM: 40000, HIGH: 60000 };
-const IDLE_TIMEOUT_MS = 30000;       // flusso fermo per 30 s = Gemini sovraccarico
+const IDLE_TIMEOUT_MS = 30000;       // stream stalled for 30 s = Gemini overloaded
 
 function httpError(res, data, model) {
   const msg = data?.error?.message || res.statusText;
-  let text = `Errore Gemini ${res.status}: ${msg}`;
-  if (res.status === 400 && /api key/i.test(msg)) text = 'Chiave API non valida.';
-  else if (res.status === 403) text = 'Accesso negato: controlla la chiave API e che l\'API Gemini sia abilitata.';
-  else if (res.status === 404) text = `Modello "${cleanModel(model)}" non trovato.`;
-  else if (res.status === 429) text = 'Limite di richieste raggiunto (429).';
-  else if (res.status >= 500) text = `Gemini è sovraccarico in questo momento (${res.status}).`;
+  let text = `Gemini error ${res.status}: ${msg}`;
+  if (res.status === 400 && /api key/i.test(msg)) text = 'Invalid API key.';
+  else if (res.status === 403) text = 'Access denied: check the API key and that the Gemini API is enabled.';
+  else if (res.status === 404) text = `Model "${cleanModel(model)}" not found.`;
+  else if (res.status === 429) text = 'Request limit reached (429).';
+  else if (res.status >= 500) text = `Gemini is overloaded right now (${res.status}).`;
   return Object.assign(new Error(text), { status: res.status });
 }
 
-// Estrae dal JSON in arrivo ogni elemento di "risposte" appena è completo,
-// così la pagina può inserirlo subito senza aspettare la fine.
+// Pulls each element of "answers" out of the incoming JSON as soon as it is complete,
+// so the page can fill it in right away without waiting for the end.
 class AnswerStreamParser {
   constructor(onAnswer) {
     this.onAnswer = onAnswer;
@@ -129,10 +129,10 @@ class AnswerStreamParser {
       if (c === '"') this.inStr = true;
       else if (c === '{' || c === '[') {
         this.depth++;
-        if (c === '{' && this.depth === 3) this.start = this.i; // { "risposte": [ {  <- elemento
+        if (c === '{' && this.depth === 3) this.start = this.i; // { "answers": [ {  <- element
       } else if (c === '}' || c === ']') {
         if (c === '}' && this.depth === 3 && this.start >= 0) {
-          try { this.onAnswer(JSON.parse(this.buf.slice(this.start, this.i + 1))); } catch { /* incompleto */ }
+          try { this.onAnswer(JSON.parse(this.buf.slice(this.start, this.i + 1))); } catch { /* incomplete */ }
           this.start = -1;
         }
         this.depth--;
@@ -148,10 +148,10 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
   let timer = setTimeout(() => attempt.abort(), firstByteMs);
   const bump = () => { clearTimeout(timer); timer = setTimeout(() => attempt.abort(), IDLE_TIMEOUT_MS); };
   const fail = e => {
-    if (ctl?.signal.aborted) return Object.assign(new Error('Annullato.'), { cancelled: true });
-    if (e?.name === 'AbortError') return Object.assign(new Error('Gemini non ha risposto in tempo.'), { status: 504, timeout: true });
+    if (ctl?.signal.aborted) return Object.assign(new Error('Cancelled.'), { cancelled: true });
+    if (e?.name === 'AbortError') return Object.assign(new Error('Gemini did not respond in time.'), { status: 504, timeout: true });
     if (e?.status) return e;
-    return Object.assign(new Error('Connessione a Gemini interrotta.'), { status: 503 });
+    return Object.assign(new Error('Connection to Gemini interrupted.'), { status: 503 });
   };
 
   try {
@@ -166,7 +166,7 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
       throw httpError(res, data, model);
     }
 
-    // lettura del flusso SSE: righe "data: {...}"
+    // read the SSE stream: lines "data: {...}"
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     const parser = new AnswerStreamParser(onAnswer);
@@ -185,7 +185,7 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
         if (!line.startsWith('data:')) continue;
         let evt;
         try { evt = JSON.parse(line.slice(5)); } catch { continue; }
-        if (evt.error) throw Object.assign(new Error(evt.error.message || 'Errore Gemini'), { status: evt.error.code || 503 });
+        if (evt.error) throw Object.assign(new Error(evt.error.message || 'Gemini error'), { status: evt.error.code || 503 });
         if (evt.promptFeedback?.blockReason) blocked = evt.promptFeedback.blockReason;
         const piece = (evt.candidates?.[0]?.content?.parts || [])
           .filter(p => !p.thought && typeof p.text === 'string')
@@ -197,7 +197,7 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
         }
       }
     }
-    if (!text) throw new Error(blocked ? `Richiesta bloccata da Gemini (${blocked}).` : 'Gemini non ha restituito risposte.');
+    if (!text) throw new Error(blocked ? `Request blocked by Gemini (${blocked}).` : 'Gemini returned no answers.');
     return text;
   } catch (e) {
     throw fail(e);
@@ -208,27 +208,27 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
 }
 
 // ---------------------------------------------------------------------
-//  Gestione errori e sovraccarico
-//  - 503/500 restituito SUBITO da Google ("high demand"): il sovraccarico riguarda quel modello.
-//    Si passa all'istante a un modello alternativo (nessuna attesa) e il modello
-//    sovraccarico va "in pausa" per 60 s, così le richieste successive non ci ricadono.
-//  - 429 (limite del modello) e 404 (modello inesistente): stesso comportamento, senza pausa lunga.
-//  - Timeout / flusso fermo, oppure tutti i modelli sovraccarichi: STOP TOTALE, la coda
-//    si svuota, l'errore va nel popup e la richiesta successiva riparte da zero.
+//  Error and overload handling
+//  - 503/500 returned IMMEDIATELY by Google ("high demand"): the overload concerns that model.
+//    We switch instantly to an alternative model (no waiting) and the overloaded
+//    model is "paused" for 60 s, so the following requests don't hit it again.
+//  - 429 (model limit) and 404 (model does not exist): same behaviour, without the long pause.
+//  - Timeout / stalled stream, or all models overloaded: FULL STOP, the queue
+//    is emptied, the error goes to the popup and the next request starts from scratch.
 // ---------------------------------------------------------------------
 const MAX_FALLBACK_MODELS = 3;
 const STATIC_FALLBACKS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest'];
 const COOLDOWN_MS = 60000;
-const cooling = new Map(); // modello -> fino a quando evitarlo
+const cooling = new Map(); // model -> avoid it until this time
 let fallbackCache = null;
-const OVERLOAD_MSG = 'Gemini è sovraccarico in questo momento: ho fermato tutte le richieste. Riprova tra qualche secondo.';
+const OVERLOAD_MSG = 'Gemini is overloaded right now: all requests have been stopped. Try again in a few seconds.';
 
 const isCooling = m => (cooling.get(m) || 0) > Date.now();
 function coolDown(m, ms = COOLDOWN_MS) {
   cooling.set(m, Date.now() + ms);
 }
 
-// Modelli Flash "di testo" disponibili per la chiave, dal più recente
+// Text Flash models available for the key, newest first
 async function discoverFallbacks(apiKey) {
   if (fallbackCache) return fallbackCache;
   try {
@@ -247,11 +247,11 @@ async function discoverFallbacks(apiKey) {
   return fallbackCache;
 }
 
-// Modelli che hanno rifiutato il parametro di ragionamento (non lo rimandiamo)
+// Models that rejected the thinking parameter (we don't send it to them again)
 const noThinking = new Set();
 
 function bodyFor(model, body, level) {
-  // I modelli Flash-Lite ragionano già al minimo; gli altri li portiamo al livello scelto
+  // Flash-Lite models already think at the minimum; the others are set to the chosen level
   if (!level || /lite/.test(model) || noThinking.has(model)) return body;
   return { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: level } } };
 }
@@ -261,7 +261,7 @@ async function callModel(apiKey, model, body, level, ctl, onAnswer, firstByteMs)
     return await callGemini(apiKey, model, bodyFor(model, body, level), ctl, onAnswer, firstByteMs);
   } catch (e) {
     if (e.status === 400 && /think/i.test(e.message) && !noThinking.has(model)) {
-      noThinking.add(model); // il modello non accetta quel livello: riprova senza
+      noThinking.add(model); // the model doesn't accept that level: retry without it
       return callGemini(apiKey, model, body, ctl, onAnswer, firstByteMs);
     }
     throw e;
@@ -271,7 +271,7 @@ async function callModel(apiKey, model, body, level, ctl, onAnswer, firstByteMs)
 async function callWithFallback(apiKey, model, body, level, ctl, onStep = () => {}, onAnswer, firstByteMs) {
   const first = cleanModel(model);
   const tried = [];
-  // i modelli "in pausa" per sovraccarico vanno in fondo alla lista
+  // models "paused" because of overload go to the end of the list
   const order = list => {
     const uniq = list.filter((m, i, a) => m && a.indexOf(m) === i);
     return [...uniq.filter(m => !isCooling(m)), ...uniq.filter(isCooling)];
@@ -289,36 +289,36 @@ async function callWithFallback(apiKey, model, body, level, ctl, onStep = () => 
       m = candidates.find(c => !tried.includes(c));
     }
     if (!m) break;
-    if (ctl?.signal.aborted) throw Object.assign(new Error('Annullato.'), { cancelled: true });
+    if (ctl?.signal.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
     tried.push(m);
     onStep({ model: m, attempt: 1, fallback: m !== first });
     try {
       const text = await callModel(apiKey, m, body, level, ctl, onAnswer, firstByteMs);
-      if (m !== first) console.info(`GhostAnswer: risposto con il modello alternativo ${m}`);
+      if (m !== first) console.info(`GhostAnswer: answered with the alternative model ${m}`);
       return text;
     } catch (e) {
       if (e.cancelled) throw e;
       lastErr = e;
       if (e.timeout) {
-        // Gemini muto o flusso fermo: è la situazione che blocca tutto -> stop totale
+        // Gemini silent or stream stalled: this is what blocks everything -> full stop
         coolDown(m);
         throw Object.assign(new Error(OVERLOAD_MSG), { overload: true });
       }
       if (e.status >= 500) {
-        // sovraccarico segnalato subito: modello in pausa e si prova il successivo all'istante
+        // overload reported immediately: pause the model and try the next one right away
         coolDown(m);
         overloads++;
         continue;
       }
       if (e.status === 429) { coolDown(m, 20000); continue; }
       if (e.status === 404) { coolDown(m, 10 * 60000); continue; }
-      throw e; // chiave non valida, richiesta bloccata, ecc.
+      throw e; // invalid key, blocked request, etc.
     }
   }
-  // tutti i modelli provati sono sovraccarichi -> stop totale e ripartenza da zero
+  // all the models tried are overloaded -> full stop and restart from scratch
   if (overloads) throw Object.assign(new Error(OVERLOAD_MSG), { overload: true });
-  if (lastErr?.status === 429) throw new Error('Limite di richieste gratuite raggiunto su tutti i modelli. Riprova tra qualche minuto.');
-  throw lastErr || new Error('Errore sconosciuto.');
+  if (lastErr?.status === 429) throw new Error('Free request limit reached on all models. Try again in a few minutes.');
+  throw lastErr || new Error('Unknown error.');
 }
 
 function parseJson(text) {
@@ -327,11 +327,11 @@ function parseJson(text) {
   } catch {
     const m = text.match(/\{[\s\S]*\}/);
     if (m) return JSON.parse(m[0]);
-    throw new Error('Risposta di Gemini non leggibile.');
+    throw new Error('Unreadable response from Gemini.');
   }
 }
 
-// Scarica le immagini delle domande e le converte in base64 per Gemini
+// Downloads the question images and converts them to base64 for Gemini
 const MAX_IMAGES = 16;
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 
@@ -342,7 +342,7 @@ function toBase64(buf) {
   return btoa(bin);
 }
 
-const imageMem = new Map(); // url -> { mimeType, data } (le ultime 40)
+const imageMem = new Map(); // url -> { mimeType, data } (the last 40)
 
 async function loadImage(url) {
   if (imageMem.has(url)) return imageMem.get(url);
@@ -359,20 +359,20 @@ async function loadImage(url) {
   return img;
 }
 
-// tutte le immagini scaricate insieme, non una alla volta
+// all images downloaded together, not one at a time
 async function imageParts(images = []) {
   const list = images.slice(0, MAX_IMAGES);
   const loaded = await Promise.all(list.map(({ url }) => loadImage(url).catch(() => null)));
   const parts = [];
   list.forEach(({ ref }, i) => {
-    if (loaded[i]) parts.push({ text: `Immagine ${ref}:` }, { inlineData: loaded[i] });
+    if (loaded[i]) parts.push({ text: `Image ${ref}:` }, { inlineData: loaded[i] });
   });
   return parts;
 }
 
 async function askGemini({ form, questions, images }, ctl, onStep, onAnswer) {
   const s = await getSettings();
-  if (!s.apiKey) throw new Error('Chiave API non configurata in config.js.');
+  if (!s.apiKey) throw new Error('API key not configured in config.js.');
 
   const body = {
     systemInstruction: { parts: [{ text: buildSystemPrompt(s) }] },
@@ -384,14 +384,14 @@ async function askGemini({ form, questions, images }, ctl, onStep, onAnswer) {
     }
   };
 
-  // "Istantaneo": modello Flash-Lite, che ragiona già al minimo
+  // "Instant": Flash-Lite model, which already thinks at the minimum
   const instant = s.thinking === 'MINIMAL';
   const model = instant ? 'gemini-flash-lite-latest' : s.model;
   const level = instant ? null : s.thinking;
   const firstByteMs = FIRST_BYTE_BY_EFFORT[s.thinking] || FIRST_BYTE_TIMEOUT_MS;
   const text = await callWithFallback(s.apiKey, model, body, level, ctl, onStep, onAnswer, firstByteMs);
   const json = parseJson(text);
-  return Array.isArray(json.risposte) ? json.risposte : [];
+  return Array.isArray(json.answers) ? json.answers : [];
 }
 
 async function listModels(apiKey) {
@@ -401,7 +401,7 @@ async function listModels(apiKey) {
     const url = `${API_BASE}/models?pageSize=1000${pageToken ? `&pageToken=${pageToken}` : ''}`;
     const res = await fetch(url, { headers: { 'x-goog-api-key': apiKey } });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data?.error?.message || `Errore ${res.status}`);
+    if (!res.ok) throw new Error(data?.error?.message || `Error ${res.status}`);
     for (const m of data.models || []) {
       if ((m.supportedGenerationMethods || []).includes('generateContent') && /gemini/i.test(m.name)) {
         out.push({ id: m.name.replace(/^models\//, ''), label: m.displayName || m.name });
@@ -412,22 +412,22 @@ async function listModels(apiKey) {
   return out;
 }
 
-// pulizia: elimina chiavi inserite dagli utenti in versioni precedenti
+// cleanup: remove keys that users entered in older versions
 chrome.storage.local.remove('apiKey');
 
 // =====================================================================
-//  CODA DELLE RICHIESTE + STATO PER IL POPUP
-//  - fino a 3 richieste in parallelo per scheda (i doppi clic non si aspettano a vicenda)
-//  - fino a 4 richieste contemporanee in tutto il browser
-//  - in caso di sovraccarico: stop totale e ripartenza da zero (resetAll)
-//  - lo stato di ogni scheda è in chrome.storage.session, il popup lo legge
+//  REQUEST QUEUE + STATUS FOR THE POPUP
+//  - up to 3 parallel requests per tab (double-clicks don't wait for each other)
+//  - up to 4 simultaneous requests across the whole browser
+//  - on overload: full stop and restart from scratch (resetAll)
+//  - each tab's status is in chrome.storage.session, where the popup reads it
 // =====================================================================
 const MAX_GLOBAL = 4;
 const MAX_PER_TAB = 3;
-const tabControllers = new Map(); // tabId -> Set di AbortController attivi
-const activeJobs = new Map();     // tabId -> numero di richieste in corso
+const tabControllers = new Map(); // tabId -> Set of active AbortControllers
+const activeJobs = new Map();     // tabId -> number of requests in progress
 
-// Semaforo semplice, legato all'"epoca": dopo un reset i posti vecchi non contano più
+// Simple semaphore tied to an "epoch": after a reset the old slots no longer count
 let epoch = 0;
 class Gate {
   constructor(max) { this.max = max; this.running = 0; this.waiters = []; }
@@ -452,36 +452,36 @@ const tabGate = tabId => tabGates.get(tabId) || tabGates.set(tabId, new Gate(MAX
 
 function resetAll(reason) {
   epoch++;
-  // 1. interrompe tutte le chiamate a Gemini ancora aperte
+  // 1. abort every Gemini call still open
   for (const set of tabControllers.values()) for (const ctl of set) ctl.abort(reason);
   tabControllers.clear();
   activeJobs.clear();
   updateKeepAlive();
-  // 2. svuota le code e azzera i posti occupati (chi aspettava vedrà l'epoca cambiata e fallirà subito)
+  // 2. empty the queues and free the slots (whoever was waiting will see the new epoch and fail at once)
   globalGate.reset();
   for (const g of tabGates.values()) g.reset();
   tabGates.clear();
-  // 3. segna l'errore nel popup di ogni scheda coinvolta
+  // 3. show the error in the popup of every affected tab
   for (const [tabId, st] of statusMem) {
     if (st.busy) setStatus(tabId, { busy: false, phase: 'error', message: OVERLOAD_MSG, endedAt: Date.now() });
   }
-  // 4. dice a ogni pagina di dimenticare richieste e risposte: si riparte da zero
+  // 4. tell every page to forget requests and answers: start again from scratch
   chrome.tabs.query({}).then(tabs => {
     for (const t of tabs) chrome.tabs.sendMessage(t.id, { type: 'GFF_RESET' }).catch(() => {});
   }).catch(() => {});
 }
 
-const statusMem = new Map(); // copia in memoria: niente letture/scritture in conflitto
+const statusMem = new Map(); // in-memory copy: no conflicting reads/writes
 async function setStatus(tabId, st) {
   if (tabId == null) return;
   const { reset, ...rest } = st;
   const next = { ...(reset ? {} : statusMem.get(tabId) || {}), ...rest, ts: Date.now() };
   statusMem.set(tabId, next);
-  try { await chrome.storage.session.set({ [`st_${tabId}`]: next }); } catch { /* ignora */ }
+  try { await chrome.storage.session.set({ [`st_${tabId}`]: next }); } catch { /* ignore */ }
 }
 
-// Chrome spegne il service worker dopo ~30 s senza attività: con ragionamenti lunghi
-// la richiesta verrebbe troncata. Finché c'è lavoro, una chiamata innocua ogni 20 s lo tiene sveglio.
+// Chrome shuts the service worker down after ~30 s of inactivity: with long reasoning
+// the request would be cut off. While there is work, a harmless call every 20 s keeps it awake.
 let keepAliveTimer = null;
 function updateKeepAlive() {
   const busy = [...activeJobs.values()].some(n => n > 0);
@@ -511,14 +511,14 @@ async function runAsk(tabId, frameId, reqId, payload, kind) {
   const tSlot = await tGate.acquire();
   const gSlot = await globalGate.acquire();
   try {
-    if (epoch !== myEpoch) throw overloadErr(); // c'è stato un sovraccarico mentre aspettava
+    if (epoch !== myEpoch) throw overloadErr(); // there was an overload while it was waiting
     if (statusMem.get(tabId)?.phase === 'waiting') await setStatus(tabId, { phase: 'thinking' });
-    // ogni risposta completa va subito alla pagina, che la inserisce senza aspettare le altre
+    // every complete answer goes straight to the page, which fills it in without waiting for the others
     const sendPartial = a =>
       chrome.tabs.sendMessage(tabId, { type: 'GFF_PARTIAL', reqId, answers: [a] }, { frameId }).catch(() => {});
     return await askGemini(payload, ctl, step => setStatus(tabId, { phase: 'thinking', ...step }), sendPartial);
   } catch (e) {
-    // interrotto da resetAll: è un sovraccarico, non un annullamento dell'utente
+    // aborted by resetAll: it's an overload, not a cancellation by the user
     if (e.cancelled && epoch !== myEpoch) e = overloadErr();
     if (epoch === myEpoch) {
       await setStatus(tabId, { busy: false, phase: e.cancelled ? 'cancelled' : 'error', message: e.message, endedAt: Date.now() });
@@ -534,8 +534,8 @@ async function runAsk(tabId, frameId, reqId, payload, kind) {
   }
 }
 
-// Riscaldamento: sveglia il service worker e apre la connessione con Gemini
-// prima del doppio clic (chiamata leggera all'elenco modelli, non consuma la quota delle risposte)
+// Warm-up: wakes the service worker and opens the connection to Gemini
+// before the double-click (light call to the model list, it doesn't use the answer quota)
 let lastWarm = 0;
 function warmUp() {
   if (!GA_HAS_KEY || Date.now() - lastWarm < 20000) return;
@@ -554,11 +554,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
       if (msg.type === 'GFF_ASK') {
-        const answers = await runAsk(tabId, sender.frameId ?? 0, msg.reqId, msg.payload, msg.kind || 'richiesta');
+        const answers = await runAsk(tabId, sender.frameId ?? 0, msg.reqId, msg.payload, msg.kind || 'request');
         sendResponse({ ok: true, answers });
       } else if (msg.type === 'GFF_PROGRESS') {
-        // aggiornamenti dalla pagina (compilazione, fine). Se ci sono ancora richieste
-        // in corso su questa scheda, un "fatto" parziale non deve chiudere la barra.
+        // updates from the page (filling, finished). If there are still requests
+        // in progress on this tab, a partial "done" must not close the progress bar.
         const st = { ...msg.status };
         if (st.busy === false && (activeJobs.get(tabId) || 0) > 0) {
           delete st.busy; delete st.phase; delete st.endedAt;
@@ -572,30 +572,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         cancelTab(tabId);
         sendResponse({ ok: true });
       } else if (msg.type === 'GFF_LIST_MODELS') {
-        if (!GA_HAS_KEY) throw new Error('Chiave API non configurata in config.js.');
+        if (!GA_HAS_KEY) throw new Error('API key not configured in config.js.');
         sendResponse({ ok: true, models: await listModels(GA_KEY) });
       } else {
-        sendResponse({ ok: false, error: 'Messaggio sconosciuto' });
+        sendResponse({ ok: false, error: 'Unknown message' });
       }
     } catch (e) {
       sendResponse({ ok: false, error: e.message || String(e), cancelled: !!e.cancelled });
     }
   })();
-  return true; // risposta asincrona
+  return true; // asynchronous response
 });
 
-// Pulizia dello stato quando una scheda viene chiusa o ricaricata
+// Clear the status when a tab is closed or reloaded
 chrome.tabs.onRemoved.addListener(tabId => {
   statusMem.delete(tabId);
   chrome.storage.session.remove(`st_${tabId}`).catch(() => {});
 });
 
-// Scorciatoia da tastiera (Alt+Shift+G)
+// Keyboard shortcut (Alt+Shift+G)
 async function ensureInjected(tabId) {
   try {
     const pong = await chrome.tabs.sendMessage(tabId, { type: 'GFF_PING' });
     if (pong?.ok) return;
-  } catch { /* non ancora iniettato */ }
+  } catch { /* not injected yet */ }
   await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
 }
 
@@ -609,12 +609,12 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   }
 });
 
-// Dopo installazione/aggiornamento: reinserisce lo script nelle schede di Google Moduli già aperte
+// After install/update: re-inject the script into Google Forms tabs that are already open
 chrome.runtime.onInstalled.addListener(async () => {
   try {
     const tabs = await chrome.tabs.query({ url: 'https://docs.google.com/forms/*' });
     for (const t of tabs) {
       chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content.js'] }).catch(() => {});
     }
-  } catch { /* nessuna scheda */ }
+  } catch { /* no tabs */ }
 });

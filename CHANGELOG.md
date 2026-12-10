@@ -1,68 +1,76 @@
 # Changelog
 
-Tutte le modifiche rilevanti del progetto. Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il versionamento [SemVer](https://semver.org/lang/it/).
+All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
+
+## [Unreleased]
+### Changed
+- Interface, messages, documentation and code comments are now in English.
+- The prompt and the JSON exchanged with Gemini use English field names and question types. Open answers are still written in the language of the form.
+- The test form script is now `tools/create-test-form.gs` (function `createTestForm`), with questions in English.
+- The `config.js` placeholder is now `PASTE_YOUR_KEY_HERE` (the old Italian placeholder is still recognised as "no key").
 
 ## [1.14.0] — 2026-12-10
-### Aggiunto
-- Prima versione open source: README, licenza MIT, guida per contribuire, modelli per le segnalazioni.
-- `config.example.js`: la chiave API sta in `config.js`, escluso da `.gitignore`.
-- In caso di errore 503 il modello sovraccarico va in pausa per 60 s e si passa subito a un modello alternativo.
-- Il service worker resta attivo finché c'è una richiesta in corso (prima Chrome poteva chiuderlo dopo 30 s).
-- Tempo massimo di attesa proporzionato all'effort (15–60 s).
-### Modificato
-- L'estensione si avvia anche senza `config.js` e il popup segnala che manca la chiave.
+### Added
+- First open source release: README, MIT license, contributing guide, issue templates.
+- `config.example.js`: the API key lives in `config.js`, excluded by `.gitignore`.
+- On a 503 error the overloaded model is paused for 60 s and an alternative model is used immediately.
+- The service worker stays alive while a request is in progress (previously Chrome could shut it down after 30 s).
+- Maximum wait time proportional to the effort (15–60 s).
+### Changed
+- The extension starts even without `config.js` and the popup reports that the key is missing.
 
 ## [1.13.0]
-### Aggiunto
-- Selettore **Effort** nel popup: ⚡ Istantaneo (Flash-Lite), Veloce, Bilanciato, Preciso.
-- "Riscaldamento" della connessione al primo clic su una domanda, per un doppio clic più rapido.
+### Added
+- **Effort** selector in the popup: ⚡ Instant (Flash-Lite), Fast, Balanced, Precise.
+- Connection "warm-up" on the first click on a question, for a faster double-click.
 
 ## [1.12.0]
-### Aggiunto
-- Risposte in **streaming**: ogni risposta viene inserita appena Gemini la scrive.
-- Doppi clic in parallelo (fino a 3 per scheda, 4 in tutto).
-- Immagini scaricate in parallelo e tenute in memoria.
-### Modificato
-- Menu a tendina compilati senza pause fisse; prompt più compatti.
+### Added
+- **Streaming** answers: each answer is filled in as soon as Gemini writes it.
+- Parallel double-clicks (up to 3 per tab, 4 in total).
+- Images downloaded in parallel and kept in memory.
+### Changed
+- Dropdowns filled in without fixed pauses; more compact prompts.
 
 ## [1.11.0]
-### Rimosso
-- Pre-caricamento delle risposte all'apertura del modulo.
-### Modificato
-- In caso di sovraccarico: stop totale, coda svuotata e ripartenza da zero anche nella pagina.
+### Removed
+- Pre-loading of answers when the form is opened.
+### Changed
+- On overload: full stop, queue emptied and a fresh start on the page too.
 
 ## [1.10.0]
-### Modificato
-- In caso di sovraccarico l'estensione si ferma subito invece di insistere con nuovi tentativi.
+### Changed
+- On overload the extension stops immediately instead of insisting with new attempts.
 
 ## [1.9.0]
-### Aggiunto
-- Barra di avanzamento nel popup, con pulsante **Annulla**.
-- Coda delle richieste: niente più richieste duplicate o accodate senza limite.
-### Modificato
-- Ragionamento predefinito: medio.
+### Added
+- Progress bar in the popup, with a **Cancel** button.
+- Request queue: no more duplicate requests or unbounded queuing.
+### Changed
+- Default reasoning: medium.
 
 ## [1.8.0]
-### Aggiunto
-- Pre-caricamento delle risposte (poi rimosso in 1.11.0).
-### Modificato
-- Livello di ragionamento configurabile; risposte senza motivazioni per ridurre i tempi.
+### Added
+- Pre-loading of answers (later removed in 1.11.0).
+### Changed
+- Configurable reasoning level; answers without explanations to reduce response times.
 
 ## [1.7.0]
-### Aggiunto
-- Nuovi tentativi e modelli di riserva in caso di errore 503.
-- Esito dell'ultimo doppio clic visibile nel popup.
-### Corretto
-- Lo script non ripartiva nelle schede già aperte dopo un aggiornamento dell'estensione.
+### Added
+- Retries and fallback models on 503 errors.
+- Outcome of the last double-click shown in the popup.
+### Fixed
+- The script didn't restart in already open tabs after an extension update.
 
-## [1.6.0] e precedenti
-- Nome definitivo **GhostAnswer** (in origine "Gemini Form Filler").
-- Chiave API nel codice invece che nelle impostazioni.
-- Nessun elemento visibile sulla pagina.
-- Le risposte già date vengono ricontrollate e sovrascritte se sbagliate.
-- Doppio clic su una domanda; supporto a tutti i tipi di domanda di Google Moduli; immagini nelle domande.
+## [1.6.0] and earlier
+- Final name **GhostAnswer** (originally "Gemini Form Filler").
+- API key in the code instead of the settings.
+- No visible elements on the page.
+- Answers already given are checked again and overwritten if wrong.
+- Double-click on a question; support for every Google Forms question type; images in questions.
 
 ## [1.0.0]
-- Prima versione: compilazione di Google Moduli e form HTML con l'API di Gemini.
+- First version: filling in Google Forms and HTML forms with the Gemini API.
 
+[Unreleased]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.14.0...HEAD
 [1.14.0]: https://github.com/Gabriele-Cortii/GhostAnswer/releases/tag/v1.14.0

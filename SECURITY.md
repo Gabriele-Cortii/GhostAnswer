@@ -1,17 +1,17 @@
-# Sicurezza
+# Security
 
-## Chiavi API
+## API keys
 
-- La chiave di Gemini va solo in `extension/config.js`, che è escluso da `.gitignore`.
-- Se hai pubblicato per errore una chiave (commit, issue, screenshot), **cancellala subito** da https://aistudio.google.com/apikey e creane una nuova. Rimuoverla dalla cronologia di Git non basta: chi l'ha già copiata può continuare a usarla.
-- Chi distribuisce l'estensione con una chiave dentro deve sapere che i file di un'estensione sono leggibili da chiunque la installi.
+- The Gemini key goes only in `extension/config.js`, which is excluded by `.gitignore`.
+- If you published a key by mistake (commit, issue, screenshot), **delete it immediately** at https://aistudio.google.com/apikey and create a new one. Removing it from the Git history is not enough: anyone who already copied it can keep using it.
+- Anyone distributing the extension with a key inside should know that an extension's files can be read by anyone who installs it.
 
-## Segnalare una vulnerabilità
+## Reporting a vulnerability
 
-Non aprire una issue pubblica. Usa la funzione **Security → Report a vulnerability** di GitHub (segnalazione privata) indicando:
+Don't open a public issue. Use GitHub's **Security → Report a vulnerability** feature (private report) and include:
 
-- versione dell'estensione e di Chrome;
-- descrizione del problema e passaggi per riprodurlo;
-- impatto possibile.
+- extension and Chrome version;
+- a description of the problem and the steps to reproduce it;
+- the possible impact.
 
-Riceverai una risposta il prima possibile.
+You will get a reply as soon as possible.

@@ -63,7 +63,7 @@ body.popup #run { width: 100%; padding: 11px; margin-bottom: 8px; font-size: 14p
 .notice { padding: 10px; margin-bottom: 12px; border-radius: 8px; background: #fff7ea; color: #7a3e00; font-size: 13px; }
 footer { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; }
 
-/* Opzioni */
+/* Options */
 body.options main { max-width: 680px; margin: 32px auto; padding: 0 20px 40px; }
 body.options h1 { font-size: 20px; }
 section { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 14px; }
@@ -71,7 +71,7 @@ section { background: #fff; border: 1px solid var(--border); border-radius: 12px
 .actions .status { margin: 0; }
 .hint { margin: 0 0 10px; font-size: 12px; color: var(--muted); text-align: center; }
 
-/* Stato del lavoro nel popup */
+/* Work status in the popup */
 .job { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
 .job-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; }
 .job-time { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -90,7 +90,7 @@ section { background: #fff; border: 1px solid var(--border); border-radius: 12px
 .link-btn:hover { border: 0; }
 @media (prefers-reduced-motion: reduce) { .bar.indeterminate .bar-fill { animation-duration: 3s; } }
 
-/* Selettore effort nel popup */
+/* Effort selector in the popup */
 .effort { margin: 0 0 10px; }
 .effort-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
 .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 9px; background: #f1f0fa; }
