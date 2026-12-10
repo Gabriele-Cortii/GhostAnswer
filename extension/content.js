@@ -17,10 +17,9 @@
 
   // ---------- utilities ----------
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+  const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
   const norm = s =>
-    (s || '')
-      .toString()
+    String(s ?? '')
       .toLowerCase()
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
@@ -200,6 +199,8 @@
         });
         rows = [...map].map(([label, els]) => ({ label, els, anchor: null }));
       }
+      rows = rows.filter(row => row.els.length);
+      if (!rows.length) return out;
       const multi = rows[0].els[0].getAttribute('role') === 'checkbox';
       rows.forEach((row, r) => {
         out.push({
@@ -361,10 +362,14 @@
     return first.name || 'Question';
   }
 
+  // Passwords, payment cards, IBANs, OTP codes, tax/social security numbers: never filled in
+  const SENSITIVE_RE = /pass(word|wd|code)|\bpwd\b|cvv|cvc|\bcsc\b|iban|card.?(number|num|no)|cc.?(number|num)|\botp\b|one.?time|security.?code|\bssn\b/;
   function isSensitive(el) {
     const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
-    const nm = `${el.name} ${el.id}`.toLowerCase();
-    return ac.startsWith('cc-') || /password|passwd|cvv|cvc|iban|card.?number|otp/.test(nm);
+    if (ac.startsWith('cc-') || /password|one-time-code/.test(ac)) return true;
+    const nm = [el.name, el.id, el.getAttribute('aria-label'), el.placeholder]
+      .filter(Boolean).join(' ').toLowerCase().replace(/[_-]+/g, ' ');
+    return SENSITIVE_RE.test(nm);
   }
 
   function extractGenericForm() {
@@ -544,6 +549,12 @@
     if (q.unsupported) return false;
     const answer = clean(a.answer);
     if (q.parts) return fillParts(q, answer);
+    if (q.type === 'paragraph') {
+      const text = String(a.answer ?? '').trim(); // keep the line breaks of long answers
+      if (!text || !q.el) return false;
+      setValue(q.el, text);
+      return true;
+    }
 
     if (q.multi) {
       const choices = Array.isArray(a.choices) && a.choices.length ? a.choices : answer.split(/\s*[,;\n]\s*/);
@@ -597,7 +608,10 @@
         const yes = /^(yes|true|si|vero|1|accetto|accept|agree|ok)\b/.test(norm(answer));
         if (q.el.type === 'checkbox') return toggle(q.el, yes);
         if (yes) q.el.click();
-        else q.el.checked = false;
+        else if (q.el.checked) {
+          q.el.checked = false;
+          q.el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
         return true;
       }
       case 'date': {
@@ -631,13 +645,6 @@
   // ======================================================================
   const log = (...a) => console.debug('[GhostAnswer]', ...a);
 
-  // Outcome of the last run: shown by the popup (never by the page)
-  function saveLastRun(kind, ok, info) {
-    try {
-      chrome.storage.local.set({ lastRun: { when: Date.now(), kind, ok, info } });
-    } catch { /* extension updated: ignore */ }
-  }
-
   // ---------- Answers: cache, requests in progress, progress ----------
   // No pre-loading: Gemini is asked only when the user double-clicks or uses "Fill the whole form".
   // Answers already received stay in memory for this page.
@@ -656,6 +663,7 @@
   const waiters = new Map();
   const partialHandlers = new Map(); // request id -> function receiving the streamed answers
   let reqCounter = 0;
+  const GUARD_MS = 150000; // longer than the worst case of the service worker (queue + 60 s of reasoning + stream)
 
   function storeAnswer(q, a) {
     answerCache.set(sig(q), a);
@@ -671,22 +679,37 @@
     const toAsk = qs.filter(q => !answerCache.has(sig(q)) && !inflight.has(sig(q)));
     if (!toAsk.length) return;
     const reqId = `${Date.now()}-${++reqCounter}`;
+    const byId = new Map(toAsk.map(q => [q.id, q]));
+    // safety net: if the extension gives no sign of life for too long, the request doesn't hang forever.
+    // Every streamed answer restarts the count, so a long but working request is never cut off.
+    let guardTimer = null;
+    let guardReject = null;
+    const armGuard = () => {
+      clearTimeout(guardTimer);
+      guardTimer = setTimeout(() => guardReject?.(new Error('No response: try again.')), GUARD_MS);
+    };
+    const guard = new Promise((_, rej) => { guardReject = rej; });
     partialHandlers.set(reqId, answers => {
-      for (const a of answers) {
-        const q = toAsk.find(x => x.id === a.id);
+      armGuard();
+      for (const a of Array.isArray(answers) ? answers : []) {
+        const q = a && byId.get(a.id);
         if (q && !answerCache.has(sig(q))) storeAnswer(q, a);
       }
     });
     const imageRefs = new Map();
     const payloadQs = toAsk.map(q => serialize(q, imageRefs));
-    const ask = chrome.runtime.sendMessage({
-      type: 'GFF_ASK',
-      kind,
-      reqId,
-      payload: { form: formInfo(), questions: payloadQs, images: [...imageRefs].map(([url, ref]) => ({ ref, url })) }
-    });
-    // safety net: if the extension doesn't respond at all, the request doesn't hang forever
-    const guard = new Promise((_, rej) => setTimeout(() => rej(new Error('No response: try again.')), 120000));
+    let ask;
+    try {
+      ask = chrome.runtime.sendMessage({
+        type: 'GFF_ASK',
+        kind,
+        reqId,
+        payload: { form: formInfo(), questions: payloadQs, images: [...imageRefs].map(([url, ref]) => ({ ref, url })) }
+      });
+    } catch (e) {
+      ask = Promise.reject(e); // extension updated or reloaded: the old script is disconnected
+    }
+    armGuard();
     const p = Promise.race([ask, guard])
       .catch(e => {
         // the extension's service closed or restarted in the middle of the request
@@ -700,8 +723,12 @@
         partialHandlers.get(reqId)?.(resp.answers); // any answers that didn't arrive through the stream
       })
       .finally(() => {
+        clearTimeout(guardTimer);
         partialHandlers.delete(reqId);
-        toAsk.forEach(q => inflight.delete(sig(q)));
+        toAsk.forEach(q => {
+          inflight.delete(sig(q));
+          if (!answerCache.has(sig(q))) waiters.delete(sig(q)); // nobody will answer them any more
+        });
       });
     p.catch(() => {});
     toAsk.forEach(q => inflight.set(sig(q), p));
@@ -751,10 +778,11 @@
       try {
         a = await answerFor(q); // streamed: we fill in while Gemini writes the others
       } catch (e) {
-        firstError = e; // request error (overload, key, etc.): no point waiting for the others
-        break;
+        // request error (overload, key, etc.): this question has no answer, but the ones
+        // already received before the error are still filled in (it costs no waiting)
+        firstError = firstError || e;
       }
-      if (gen !== cancelGen) throw cancelled();
+      if (gen !== cancelGen) throw firstError || cancelled(); // cancelled, or reset after an overload
       if (a) {
         const before = currentAnswer(q);
         let ok = false;
@@ -769,7 +797,8 @@
     }
     if (firstError && (!filled || gen !== cancelGen)) throw firstError;
     if (gen !== cancelGen) throw cancelled();
-    progress({ busy: false, phase: 'done', kind, filled, total: askable.length, corrected, endedAt: Date.now() });
+    // some answers were filled in even though the request failed: say why the others are missing
+    progress({ busy: false, phase: 'done', kind, filled, total: askable.length, corrected, message: firstError?.message || '', endedAt: Date.now() });
     return { total: askable.length, filled, corrected };
   }
 
@@ -781,11 +810,9 @@
       const all = IS_GFORM ? extractGoogleForm() : extractGenericForm();
       if (!all.some(q => !q.unsupported)) throw new Error('No questions found on this page.');
       const r = await answerQuestions(all, 'fill all');
-      saveLastRun('fill all', true, `Filled in ${r.filled} of ${r.total} answers.`);
       return { ok: true, ...r };
     } catch (e) {
       log(e);
-      saveLastRun('fill all', false, e.message || String(e));
       progress({ busy: false, phase: e.cancelled ? 'cancelled' : 'error', message: e.message || String(e), endedAt: Date.now() });
       return { ok: false, error: e.message || String(e) };
     } finally {
@@ -820,11 +847,9 @@
     if (busyItems.has(key)) return;
     busyItems.add(key);
     try {
-      const r = await answerQuestions(qs, 'double-click');
-      saveLastRun('double-click', r.filled === r.total, r.filled === r.total ? 'Answer filled in.' : 'Answer received but not filled in for this question type.');
+      await answerQuestions(qs, 'double-click');
     } catch (e) {
       log(e);
-      saveLastRun('double-click', false, e.message || String(e));
       progress({ busy: false, phase: e.cancelled ? 'cancelled' : 'error', message: e.message || String(e), endedAt: Date.now() });
     } finally {
       busyItems.delete(key);
@@ -832,7 +857,7 @@
   }
 
   let dblClickEnabled = true;
-  chrome.storage.local.get({ dblClick: true }).then(s => (dblClickEnabled = s.dblClick));
+  chrome.storage.local.get({ dblClick: true }).then(s => (dblClickEnabled = s.dblClick !== false), () => {});
   chrome.storage.onChanged.addListener(ch => {
     if (ch.dblClick) dblClickEnabled = ch.dblClick.newValue !== false;
   });

@@ -48,7 +48,7 @@ Forms can be in any language: open answers are written in the language of the fo
 
 ## Installation
 
-You need a Gemini API key, which is free: create it at **https://aistudio.google.com/apikey** with a regular Google account, no credit card required.
+You need Chrome 116 or later and a Gemini API key, which is free: create it at **https://aistudio.google.com/apikey** with a regular Google account, no credit card required.
 
 ```bash
 git clone https://github.com/Gabriele-Cortii/GhostAnswer.git

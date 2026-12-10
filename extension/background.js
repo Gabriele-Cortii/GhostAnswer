@@ -109,6 +109,7 @@ function httpError(res, data, model) {
 class AnswerStreamParser {
   constructor(onAnswer) {
     this.onAnswer = onAnswer;
+    this.answers = []; // every complete answer seen, kept in case the final JSON is truncated
     this.buf = '';
     this.i = 0;
     this.depth = 0;
@@ -132,7 +133,12 @@ class AnswerStreamParser {
         if (c === '{' && this.depth === 3) this.start = this.i; // { "answers": [ {  <- element
       } else if (c === '}' || c === ']') {
         if (c === '}' && this.depth === 3 && this.start >= 0) {
-          try { this.onAnswer(JSON.parse(this.buf.slice(this.start, this.i + 1))); } catch { /* incomplete */ }
+          let a = null;
+          try { a = JSON.parse(this.buf.slice(this.start, this.i + 1)); } catch { /* incomplete */ }
+          if (a && typeof a === 'object') {
+            this.answers.push(a);
+            try { this.onAnswer(a); } catch { /* the page is gone: keep reading */ }
+          }
           this.start = -1;
         }
         this.depth--;
@@ -141,7 +147,9 @@ class AnswerStreamParser {
   }
 }
 
+// Returns { text, answers }: the full JSON text and the answers already extracted from the stream
 async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstByteMs = FIRST_BYTE_TIMEOUT_MS) {
+  if (ctl?.signal.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
   const attempt = new AbortController();
   const onAbort = () => attempt.abort();
   ctl?.signal.addEventListener('abort', onAbort);
@@ -150,7 +158,7 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
   const fail = e => {
     if (ctl?.signal.aborted) return Object.assign(new Error('Cancelled.'), { cancelled: true });
     if (e?.name === 'AbortError') return Object.assign(new Error('Gemini did not respond in time.'), { status: 504, timeout: true });
-    if (e?.status) return e;
+    if (e?.status || e?.blocked || e?.empty) return e; // errors we created ourselves: keep them as they are
     return Object.assign(new Error('Connection to Gemini interrupted.'), { status: 503 });
   };
 
@@ -173,6 +181,25 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
     let pending = '';
     let text = '';
     let blocked = '';
+    let finish = '';
+    const handleLine = raw => {
+      const line = raw.trim();
+      if (!line.startsWith('data:')) return;
+      let evt;
+      try { evt = JSON.parse(line.slice(5)); } catch { return; }
+      if (evt.error) throw Object.assign(new Error(evt.error.message || 'Gemini error'), { status: evt.error.code || 503 });
+      if (evt.promptFeedback?.blockReason) blocked = evt.promptFeedback.blockReason;
+      const cand = evt.candidates?.[0];
+      if (cand?.finishReason) finish = cand.finishReason;
+      const piece = (cand?.content?.parts || [])
+        .filter(p => !p.thought && typeof p.text === 'string')
+        .map(p => p.text)
+        .join('');
+      if (piece) {
+        text += piece;
+        parser.push(piece);
+      }
+    };
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -180,25 +207,20 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
       pending += dec.decode(value, { stream: true });
       let nl;
       while ((nl = pending.indexOf('\n')) >= 0) {
-        const line = pending.slice(0, nl).trim();
+        const line = pending.slice(0, nl);
         pending = pending.slice(nl + 1);
-        if (!line.startsWith('data:')) continue;
-        let evt;
-        try { evt = JSON.parse(line.slice(5)); } catch { continue; }
-        if (evt.error) throw Object.assign(new Error(evt.error.message || 'Gemini error'), { status: evt.error.code || 503 });
-        if (evt.promptFeedback?.blockReason) blocked = evt.promptFeedback.blockReason;
-        const piece = (evt.candidates?.[0]?.content?.parts || [])
-          .filter(p => !p.thought && typeof p.text === 'string')
-          .map(p => p.text)
-          .join('');
-        if (piece) {
-          text += piece;
-          parser.push(piece);
-        }
+        handleLine(line);
       }
     }
-    if (!text) throw new Error(blocked ? `Request blocked by Gemini (${blocked}).` : 'Gemini returned no answers.');
-    return text;
+    handleLine(pending + dec.decode()); // last line, if the stream didn't end with a newline
+    if (!text) {
+      // blocked by the safety filters: trying again (or with another model) won't help
+      if (blocked || /SAFETY|PROHIBITED|BLOCKLIST|SPII/.test(finish)) {
+        throw Object.assign(new Error(`Request blocked by Gemini (${blocked || finish}).`), { blocked: true });
+      }
+      throw Object.assign(new Error('Gemini returned no answers.'), { empty: true });
+    }
+    return { text, answers: parser.answers };
   } catch (e) {
     throw fail(e);
   } finally {
@@ -241,10 +263,10 @@ async function discoverFallbacks(apiKey) {
       .map(m => m.id)
       .filter(id => /flash|pro/.test(id) && !/image|tts|audio|live|embedding|vision|robotics|computer|exp|native|learnlm/i.test(id))
       .sort((a, b) => ver(b) - ver(a) || (/lite/.test(a) ? 1 : 0) - (/lite/.test(b) ? 1 : 0) || (/pro/.test(a) ? 1 : 0) - (/pro/.test(b) ? 1 : 0));
+    return fallbackCache;
   } catch {
-    fallbackCache = [];
+    return []; // network error: don't remember it, try again next time
   }
-  return fallbackCache;
 }
 
 // Models that rejected the thinking parameter (we don't send it to them again)
@@ -293,12 +315,13 @@ async function callWithFallback(apiKey, model, body, level, ctl, onStep = () => 
     tried.push(m);
     onStep({ model: m, attempt: 1, fallback: m !== first });
     try {
-      const text = await callModel(apiKey, m, body, level, ctl, onAnswer, firstByteMs);
+      const result = await callModel(apiKey, m, body, level, ctl, onAnswer, firstByteMs);
       if (m !== first) console.info(`GhostAnswer: answered with the alternative model ${m}`);
-      return text;
+      return result;
     } catch (e) {
-      if (e.cancelled) throw e;
+      if (e.cancelled || e.blocked) throw e;
       lastErr = e;
+      if (e.empty) continue; // empty answer: try another model, it's not an overload
       if (e.timeout) {
         // Gemini silent or stream stalled: this is what blocks everything -> full stop
         coolDown(m);
@@ -326,8 +349,8 @@ function parseJson(text) {
     return JSON.parse(text);
   } catch {
     const m = text.match(/\{[\s\S]*\}/);
-    if (m) return JSON.parse(m[0]);
-    throw new Error('Unreadable response from Gemini.');
+    try { if (m) return JSON.parse(m[0]); } catch { /* still unreadable */ }
+    return null;
   }
 }
 
@@ -344,13 +367,18 @@ function toBase64(buf) {
 
 const imageMem = new Map(); // url -> { mimeType, data } (the last 40)
 
-async function loadImage(url) {
+const IMAGE_TIMEOUT_MS = 8000;
+
+async function loadImage(url, signal) {
+  if (typeof url !== 'string' || !/^https:\/\//.test(url)) return null;
   if (imageMem.has(url)) return imageMem.get(url);
-  if (!/^https:\/\//.test(url)) return null;
-  const res = await fetch(url, { credentials: 'omit' });
+  // an image that never arrives must not block the request (and "Cancel" must stop it)
+  const timeout = AbortSignal.timeout(IMAGE_TIMEOUT_MS);
+  const res = await fetch(url, { credentials: 'omit', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) return null;
-  const mime = (res.headers.get('content-type') || 'image/png').split(';')[0];
-  if (!mime.startsWith('image/')) return null;
+  const mime = (res.headers.get('content-type') || 'image/png').split(';')[0].trim().toLowerCase();
+  if (!mime.startsWith('image/') || mime === 'image/svg+xml') return null; // Gemini doesn't read SVG
+  if (Number(res.headers.get('content-length')) > MAX_IMAGE_BYTES) return null; // too big: don't download it
   const buf = await res.arrayBuffer();
   if (buf.byteLength > MAX_IMAGE_BYTES) return null;
   const img = { mimeType: mime, data: toBase64(buf) };
@@ -360,9 +388,10 @@ async function loadImage(url) {
 }
 
 // all images downloaded together, not one at a time
-async function imageParts(images = []) {
-  const list = images.slice(0, MAX_IMAGES);
-  const loaded = await Promise.all(list.map(({ url }) => loadImage(url).catch(() => null)));
+async function imageParts(images = [], signal) {
+  const list = (Array.isArray(images) ? images : []).filter(i => i && i.url).slice(0, MAX_IMAGES);
+  const loaded = await Promise.all(list.map(({ url }) => loadImage(url, signal).catch(() => null)));
+  if (signal?.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
   const parts = [];
   list.forEach(({ ref }, i) => {
     if (loaded[i]) parts.push({ text: `Image ${ref}:` }, { inlineData: loaded[i] });
@@ -376,7 +405,7 @@ async function askGemini({ form, questions, images }, ctl, onStep, onAnswer) {
 
   const body = {
     systemInstruction: { parts: [{ text: buildSystemPrompt(s) }] },
-    contents: [{ role: 'user', parts: [{ text: buildUserPrompt(form, questions) }, ...(await imageParts(images))] }],
+    contents: [{ role: 'user', parts: [{ text: buildUserPrompt(form, questions) }, ...(await imageParts(images, ctl?.signal))] }],
     generationConfig: {
       temperature: Number(s.temperature) || 0,
       responseMimeType: 'application/json',
@@ -389,17 +418,21 @@ async function askGemini({ form, questions, images }, ctl, onStep, onAnswer) {
   const model = instant ? 'gemini-flash-lite-latest' : s.model;
   const level = instant ? null : s.thinking;
   const firstByteMs = FIRST_BYTE_BY_EFFORT[s.thinking] || FIRST_BYTE_TIMEOUT_MS;
-  const text = await callWithFallback(s.apiKey, model, body, level, ctl, onStep, onAnswer, firstByteMs);
+  const { text, answers: streamed } = await callWithFallback(s.apiKey, model, body, level, ctl, onStep, onAnswer, firstByteMs);
   const json = parseJson(text);
-  return Array.isArray(json.answers) ? json.answers : [];
+  if (Array.isArray(json?.answers)) return json.answers.filter(a => a && typeof a === 'object');
+  // truncated or malformed JSON: keep the answers that were already complete in the stream
+  if (streamed.length) return streamed;
+  throw new Error('Unreadable response from Gemini.');
 }
 
 async function listModels(apiKey) {
   const out = [];
   let pageToken = '';
+  let pages = 0;
   do {
-    const url = `${API_BASE}/models?pageSize=1000${pageToken ? `&pageToken=${pageToken}` : ''}`;
-    const res = await fetch(url, { headers: { 'x-goog-api-key': apiKey } });
+    const url = `${API_BASE}/models?pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
+    const res = await fetch(url, { headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(15000) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error?.message || `Error ${res.status}`);
     for (const m of data.models || []) {
@@ -408,12 +441,9 @@ async function listModels(apiKey) {
       }
     }
     pageToken = data.nextPageToken || '';
-  } while (pageToken);
+  } while (pageToken && ++pages < 10);
   return out;
 }
-
-// cleanup: remove keys that users entered in older versions
-chrome.storage.local.remove('apiKey');
 
 // =====================================================================
 //  REQUEST QUEUE + STATUS FOR THE POPUP
@@ -465,15 +495,15 @@ function resetAll(reason) {
   for (const [tabId, st] of statusMem) {
     if (st.busy) setStatus(tabId, { busy: false, phase: 'error', message: OVERLOAD_MSG, endedAt: Date.now() });
   }
-  // 4. tell every page to forget requests and answers: start again from scratch
-  chrome.tabs.query({}).then(tabs => {
-    for (const t of tabs) chrome.tabs.sendMessage(t.id, { type: 'GFF_RESET' }).catch(() => {});
-  }).catch(() => {});
+  // 4. tell the pages that used GhostAnswer to forget requests and answers: start again from scratch
+  //    (only those tabs: no need to wake up every tab of the browser)
+  for (const tabId of statusMem.keys()) chrome.tabs.sendMessage(tabId, { type: 'GFF_RESET' }).catch(() => {});
 }
 
 const statusMem = new Map(); // in-memory copy: no conflicting reads/writes
+const closedTabs = new Set(); // a request that ends after its tab closed must not write a status
 async function setStatus(tabId, st) {
-  if (tabId == null) return;
+  if (tabId == null || closedTabs.has(tabId)) return;
   const { reset, ...rest } = st;
   const next = { ...(reset ? {} : statusMem.get(tabId) || {}), ...rest, ts: Date.now() };
   statusMem.set(tabId, next);
@@ -482,11 +512,17 @@ async function setStatus(tabId, st) {
 
 // Chrome shuts the service worker down after ~30 s of inactivity: with long reasoning
 // the request would be cut off. While there is work, a harmless call every 20 s keeps it awake.
+// The same tick refreshes the status of busy tabs, so the popup doesn't take a long
+// (but alive) request for a lost one.
 let keepAliveTimer = null;
+function keepAliveTick() {
+  chrome.runtime.getPlatformInfo().catch(() => {});
+  for (const [tabId, n] of activeJobs) if (n > 0 && statusMem.get(tabId)?.busy) setStatus(tabId, {});
+}
 function updateKeepAlive() {
   const busy = [...activeJobs.values()].some(n => n > 0);
   if (busy && !keepAliveTimer) {
-    keepAliveTimer = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20000);
+    keepAliveTimer = setInterval(keepAliveTick, 20000);
   } else if (!busy && keepAliveTimer) {
     clearInterval(keepAliveTimer);
     keepAliveTimer = null;
@@ -494,6 +530,8 @@ function updateKeepAlive() {
 }
 
 async function runAsk(tabId, frameId, reqId, payload, kind) {
+  if (tabId == null) throw new Error('Unknown tab.');
+  if (!payload || !Array.isArray(payload.questions) || !payload.questions.length) throw new Error('No questions to answer.');
   const myEpoch = epoch;
   const overloadErr = () => Object.assign(new Error(OVERLOAD_MSG), { overload: true });
   const ctl = new AbortController();
@@ -503,15 +541,17 @@ async function runAsk(tabId, frameId, reqId, payload, kind) {
   updateKeepAlive();
   const first = activeJobs.get(tabId) === 1;
   const startedAt = Date.now();
-  await setStatus(tabId, first
-    ? { reset: true, busy: true, phase: 'waiting', kind, count: payload.questions.length, startedAt }
-    : { busy: true, count: (statusMem.get(tabId)?.count || 0) + payload.questions.length });
-
   const tGate = tabGate(tabId);
-  const tSlot = await tGate.acquire();
-  const gSlot = await globalGate.acquire();
+  let tSlot = null;
+  let gSlot = null;
   try {
+    await setStatus(tabId, first
+      ? { reset: true, busy: true, phase: 'waiting', kind, count: payload.questions.length, startedAt }
+      : { busy: true, count: (statusMem.get(tabId)?.count || 0) + payload.questions.length });
+    tSlot = await tGate.acquire();
+    gSlot = await globalGate.acquire();
     if (epoch !== myEpoch) throw overloadErr(); // there was an overload while it was waiting
+    if (ctl.signal.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true }); // cancelled while queued
     if (statusMem.get(tabId)?.phase === 'waiting') await setStatus(tabId, { phase: 'thinking' });
     // every complete answer goes straight to the page, which fills it in without waiting for the others
     const sendPartial = a =>
@@ -526,8 +566,8 @@ async function runAsk(tabId, frameId, reqId, payload, kind) {
     }
     throw e;
   } finally {
-    globalGate.release(gSlot);
-    tGate.release(tSlot);
+    if (gSlot != null) globalGate.release(gSlot);
+    if (tSlot != null) tGate.release(tSlot);
     tabControllers.get(tabId)?.delete(ctl);
     if (epoch === myEpoch) activeJobs.set(tabId, Math.max(0, (activeJobs.get(tabId) || 1) - 1));
     updateKeepAlive();
@@ -550,10 +590,14 @@ function cancelTab(tabId) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  const tabId = msg.tabId ?? sender.tab?.id;
+  if (sender.id !== chrome.runtime.id || !msg || typeof msg.type !== 'string') return false;
+  // A content script can only act on its own tab; only extension pages (popup) may name a tab
+  const tabId = sender.tab ? sender.tab.id : msg.tabId;
   (async () => {
     try {
-      if (msg.type === 'GFF_ASK') {
+      if (msg.type === 'GFF_HAS_KEY') {
+        sendResponse({ ok: true, hasKey: GA_HAS_KEY });
+      } else if (msg.type === 'GFF_ASK') {
         const answers = await runAsk(tabId, sender.frameId ?? 0, msg.reqId, msg.payload, msg.kind || 'request');
         sendResponse({ ok: true, answers });
       } else if (msg.type === 'GFF_PROGRESS') {
@@ -584,9 +628,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true; // asynchronous response
 });
 
-// Clear the status when a tab is closed or reloaded
+// Clear the status (and everything else kept for the tab) when a tab is closed
 chrome.tabs.onRemoved.addListener(tabId => {
+  closedTabs.add(tabId);
+  for (const ctl of tabControllers.get(tabId) || []) ctl.abort();
+  tabControllers.delete(tabId);
   statusMem.delete(tabId);
+  if (!activeJobs.get(tabId)) tabGates.delete(tabId);
   chrome.storage.session.remove(`st_${tabId}`).catch(() => {});
 });
 
@@ -611,6 +659,7 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 // After install/update: re-inject the script into Google Forms tabs that are already open
 chrome.runtime.onInstalled.addListener(async () => {
+  chrome.storage.local.remove('apiKey').catch(() => {}); // keys that users entered in older versions
   try {
     const tabs = await chrome.tabs.query({ url: 'https://docs.google.com/forms/*' });
     for (const t of tabs) {
