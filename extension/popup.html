@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <title>GhostAnswer</title>
@@ -12,41 +12,41 @@
   </header>
 
   <div id="noKey" class="notice" hidden>
-    Estensione non configurata: manca la chiave API in <code>config.js</code> (vedi README).
+    Extension not configured: the API key is missing in <code>config.js</code> (see the README).
   </div>
 
-  <button id="run" class="primary">✨ Compila tutto il modulo</button>
+  <button id="run" class="primary">✨ Fill the whole form</button>
 
-  <!-- Stato del lavoro sulla scheda attiva -->
+  <!-- Status of the work on the active tab -->
   <div id="job" class="job" hidden>
     <div class="job-head">
-      <span id="jobTitle">Gemini sta ragionando…</span>
+      <span id="jobTitle">Gemini is thinking…</span>
       <span id="jobTime" class="job-time"></span>
     </div>
     <div class="bar" id="bar"><div class="bar-fill" id="barFill"></div></div>
     <div class="job-foot">
       <span id="jobDetail" class="job-detail"></span>
-      <button id="cancel" type="button" class="link-btn" hidden>Annulla</button>
+      <button id="cancel" type="button" class="link-btn" hidden>Cancel</button>
     </div>
   </div>
 
   <div class="effort">
     <div class="effort-label">Effort</div>
     <div class="seg" id="effort" role="radiogroup" aria-label="Effort">
-      <button type="button" role="radio" data-v="MINIMAL" title="Modello Flash-Lite, quasi senza ragionamento">⚡ Istantaneo</button>
-      <button type="button" role="radio" data-v="LOW">Veloce</button>
-      <button type="button" role="radio" data-v="MEDIUM">Bilanciato</button>
-      <button type="button" role="radio" data-v="HIGH">Preciso</button>
+      <button type="button" role="radio" data-v="MINIMAL" title="Flash-Lite model, almost no reasoning">⚡ Instant</button>
+      <button type="button" role="radio" data-v="LOW">Fast</button>
+      <button type="button" role="radio" data-v="MEDIUM">Balanced</button>
+      <button type="button" role="radio" data-v="HIGH">Precise</button>
     </div>
     <div class="effort-hint" id="effortHint"></div>
   </div>
 
-  <p class="hint">Per una sola domanda: <b>doppio clic</b> sul testo della domanda.</p>
-  <label class="row"><input type="checkbox" id="dblClick"> Doppio clic per rispondere a una domanda</label>
+  <p class="hint">For a single question: <b>double-click</b> the question text.</p>
+  <label class="row"><input type="checkbox" id="dblClick"> Double-click to answer a question</label>
 
   <footer>
-    <span class="muted">Modello: <b id="model">—</b></span>
-    <a href="#" id="openOpts">Opzioni</a>
+    <span class="muted">Model: <b id="model">—</b></span>
+    <a href="#" id="openOpts">Options</a>
   </footer>
   <script src="config.js"></script>
   <script src="popup.js"></script>

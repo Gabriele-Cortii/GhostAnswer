@@ -1,11 +1,11 @@
 // =====================================================================
-//  GhostAnswer — chiave API di Gemini
+//  GhostAnswer — Gemini API key
 //
-//  1. Crea una chiave gratuita su https://aistudio.google.com/apikey
-//  2. Incollala qui sotto, tra gli apici.
+//  1. Create a free key at https://aistudio.google.com/apikey
+//  2. Paste it below, between the quotes.
 //
-//  Copia questo file come config.js (nella stessa cartella) e inserisci la chiave.
-//  config.js è escluso da .gitignore: la tua chiave non finirà mai su GitHub.
+//  Copy this file to config.js (in the same folder) and add your key.
+//  config.js is excluded by .gitignore: your key will never end up on GitHub.
 // =====================================================================
 
-self.GHOSTANSWER_API_KEY = 'INCOLLA_QUI_LA_TUA_CHIAVE';
+self.GHOSTANSWER_API_KEY = 'PASTE_YOUR_KEY_HERE';

@@ -33,14 +33,14 @@ $('save').addEventListener('click', async () => {
   data.model = data.model.replace(/^models\//, '') || DEFAULTS.model;
   data.temperature = Number($('temperature').value);
   await chrome.storage.local.set(data);
-  setStatus('saveStatus', 'Salvato ✓', 'ok');
+  setStatus('saveStatus', 'Saved ✓', 'ok');
   setTimeout(() => setStatus('saveStatus', ''), 2500);
 });
 
 $('loadModels').addEventListener('click', async () => {
-  setStatus('testStatus', 'Carico i modelli…');
+  setStatus('testStatus', 'Loading models…');
   const res = await chrome.runtime.sendMessage({ type: 'GFF_LIST_MODELS' });
-  if (!res?.ok) return setStatus('testStatus', res?.error || 'Errore', 'error');
+  if (!res?.ok) return setStatus('testStatus', res?.error || 'Error', 'error');
   const list = $('modelList');
   list.innerHTML = '';
   for (const m of res.models) {
@@ -49,7 +49,7 @@ $('loadModels').addEventListener('click', async () => {
     o.label = m.label;
     list.appendChild(o);
   }
-  setStatus('testStatus', `${res.models.length} modelli trovati: clicca nel campo "Modello" per sceglierne uno.`, 'ok');
+  setStatus('testStatus', `${res.models.length} models found: click the "Model" field to pick one.`, 'ok');
   $('model').focus();
 });
 

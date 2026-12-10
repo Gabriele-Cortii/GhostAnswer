@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GhostAnswer",
   "version": "1.14.0",
-  "description": "Agente invisibile che risponde alle domande di Google Moduli e dei form web con la tua chiave API di Gemini.",
+  "description": "Invisible agent that answers Google Forms and web form questions with your own Gemini API key.",
   "permissions": [
     "storage",
     "activeTab",
@@ -50,7 +50,7 @@
       "suggested_key": {
         "default": "Alt+Shift+G"
       },
-      "description": "Compila tutto il modulo con Gemini"
+      "description": "Fill the whole form with Gemini"
     }
   }
 }

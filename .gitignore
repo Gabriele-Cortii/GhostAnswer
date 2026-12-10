@@ -1,14 +1,14 @@
-# La chiave API di Gemini: MAI nella repository
+# The Gemini API key: NEVER in the repository
 extension/config.js
 config.js
 
-# Pacchetti generati
+# Generated packages
 *.zip
 *.crx
 *.pem
 dist/
 
-# Sistema operativo ed editor
+# Operating system and editors
 .DS_Store
 Thumbs.db
 desktop.ini
@@ -16,5 +16,5 @@ desktop.ini
 .idea/
 *.swp
 
-# Node (se in futuro si aggiungono strumenti di build o test)
+# Node (in case build or test tools are added in the future)
 node_modules/

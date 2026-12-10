@@ -1,30 +1,30 @@
 const $ = id => document.getElementById(id);
 
-// La chiave è in config.js (caricato da popup.html, può mancare)
+// The key is in config.js (loaded by popup.html, it may be missing)
 const GA_HAS_KEY = (() => {
   let k = '';
   try { k = self.GHOSTANSWER_API_KEY || ''; } catch { /* */ }
-  if (!k) { try { k = API_KEY; } catch { /* */ } } // formato precedente
+  if (!k) { try { k = API_KEY; } catch { /* */ } } // older format
   k = String(k || '').trim();
-  return !!k && !k.startsWith('INCOLLA');
+  return !!k && !/^(PASTE_|INCOLLA)/.test(k);
 })();
 
 let tabId = null;
 let status = null;
 
 const KIND = {
-  'compila tutto': 'Compila tutto',
-  'doppio clic': 'Doppio clic',
-  richiesta: 'Richiesta'
+  'fill all': 'Fill all',
+  'double-click': 'Double-click',
+  request: 'Request'
 };
-const STALE_BUSY_MS = 90 * 1000;   // uno stato "in corso" fermo da più di 90 s è considerato perso
-const SHOW_DONE_MS = 10 * 60 * 1000;   // gli esiti restano visibili per 10 minuti
+const STALE_BUSY_MS = 90 * 1000;   // a "busy" status stuck for more than 90 s is considered lost
+const SHOW_DONE_MS = 10 * 60 * 1000;   // outcomes stay visible for 10 minutes
 
 const EFFORT_HINT = {
-  MINIMAL: 'Risposte quasi immediate. Usa Flash-Lite: ideale per il doppio clic e le domande semplici.',
-  LOW: 'Ragionamento breve: rapido e affidabile per la maggior parte dei moduli.',
-  MEDIUM: 'Ragiona di più prima di rispondere: più preciso, qualche secondo in più.',
-  HIGH: 'Massima precisione per quiz difficili. È il più lento.'
+  MINIMAL: 'Almost instant answers. Uses Flash-Lite: ideal for double-click and simple questions.',
+  LOW: 'Short reasoning: quick and reliable for most forms.',
+  MEDIUM: 'Thinks more before answering: more accurate, a few seconds slower.',
+  HIGH: 'Maximum accuracy for hard quizzes. The slowest.'
 };
 let baseModel = 'gemini-flash-latest';
 
@@ -92,52 +92,52 @@ function render() {
 
   switch (st.phase) {
     case 'waiting':
-      title = 'In coda…';
-      detail = `${st.count || ''} domande`;
+      title = 'Queued…';
+      detail = `${st.count || ''} questions`;
       break;
     case 'thinking': {
-      title = 'Gemini sta ragionando…';
+      title = 'Gemini is thinking…';
       const parts = [];
-      if (st.count) parts.push(`${st.count} ${st.count === 1 ? 'domanda' : 'domande'}`);
-      if (st.model) parts.push(st.fallback ? `modello alternativo: ${st.model}` : st.model);
-      if (st.attempt > 1) parts.push(`tentativo ${st.attempt}`);
+      if (st.count) parts.push(`${st.count} ${st.count === 1 ? 'question' : 'questions'}`);
+      if (st.model) parts.push(st.fallback ? `alternative model: ${st.model}` : st.model);
+      if (st.attempt > 1) parts.push(`attempt ${st.attempt}`);
       detail = parts.join(' · ');
       break;
     }
     case 'received':
-      title = 'Risposte ricevute';
-      detail = `${st.received} risposte in ${st.thinkSeconds} s`;
+      title = 'Answers received';
+      detail = `${st.received} answers in ${st.thinkSeconds} s`;
       mode = 'determinate';
       pct = 100;
       break;
     case 'filling':
-      title = 'Inserisco le risposte…';
-      detail = st.total ? `${st.done || 0} di ${st.total}` : '';
+      title = 'Filling in the answers…';
+      detail = st.total ? `${st.done || 0} of ${st.total}` : '';
       mode = 'determinate';
       pct = st.total ? Math.round(((st.done || 0) / st.total) * 100) : 0;
       break;
     case 'done':
-      title = `Fatto: ${st.filled}/${st.total} risposte inserite`;
-      detail = st.corrected ? `${st.corrected} risposte sbagliate corrette` : '';
+      title = `Done: ${st.filled}/${st.total} answers filled in`;
+      detail = st.corrected ? `${st.corrected} wrong answers corrected` : '';
       mode = 'determinate';
       pct = 100;
       job.dataset.kind = 'ok';
       break;
     case 'cancelled':
-      title = 'Annullato';
+      title = 'Cancelled';
       mode = 'determinate';
       pct = 0;
       job.dataset.kind = 'muted';
       break;
     case 'error':
-      title = 'Errore';
+      title = 'Error';
       detail = st.message || '';
       mode = 'determinate';
       pct = 100;
       job.dataset.kind = 'error';
       break;
     default:
-      title = 'In corso…';
+      title = 'In progress…';
   }
 
   $('jobTitle').textContent = title;
@@ -154,9 +154,9 @@ function renderTime() {
   if (isBusy() && st.startedAt) $('jobTime').textContent = `${secondsSince(st.startedAt)} s`;
   else if (st.endedAt) {
     const s = secondsSince(st.endedAt);
-    $('jobTime').textContent = s < 60 ? 'adesso' : `${Math.round(s / 60)} min fa`;
+    $('jobTime').textContent = s < 60 ? 'just now' : `${Math.round(s / 60)} min ago`;
   } else $('jobTime').textContent = '';
-  // se lo stato "in corso" è rimasto fermo troppo a lungo, lo considera perso
+  // if the "busy" status has been stuck for too long, treat it as lost
   if (st.busy && !isBusy()) render();
 }
 
@@ -174,29 +174,29 @@ async function ensureInjected(id) {
   try {
     const pong = await chrome.tabs.sendMessage(id, { type: 'GFF_PING' });
     if (pong?.ok) return;
-  } catch { /* da iniettare */ }
+  } catch { /* needs injecting */ }
   await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
 }
 
 function showLocal(phase, message) {
-  status = { busy: phase === 'busy', phase: phase === 'busy' ? 'thinking' : 'error', kind: 'compila tutto', message, startedAt: Date.now(), endedAt: phase === 'busy' ? undefined : Date.now(), ts: Date.now() };
+  status = { busy: phase === 'busy', phase: phase === 'busy' ? 'thinking' : 'error', kind: 'fill all', message, startedAt: Date.now(), endedAt: phase === 'busy' ? undefined : Date.now(), ts: Date.now() };
   render();
 }
 
 $('run').addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !/^https?:/.test(tab.url || '')) {
-    showLocal('error', 'Apri una pagina web con un modulo.');
+    showLocal('error', 'Open a web page with a form.');
     return;
   }
   tabId = tab.id;
-  showLocal('busy'); // feedback immediato, poi arrivano gli aggiornamenti veri
+  showLocal('busy'); // immediate feedback, then the real updates arrive
   try {
     await ensureInjected(tab.id);
-    // non aspetta la fine: l'avanzamento arriva da chrome.storage.session
+    // doesn't wait for the end: progress comes from chrome.storage.session
     chrome.tabs.sendMessage(tab.id, { type: 'GFF_RUN' }).catch(() => {});
   } catch (e) {
-    showLocal('error', 'Impossibile accedere a questa pagina.');
+    showLocal('error', 'Cannot access this page.');
   }
 });
 

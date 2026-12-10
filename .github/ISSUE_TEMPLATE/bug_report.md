@@ -1,28 +1,29 @@
 ---
-name: Segnalazione bug
-about: Qualcosa non funziona come dovrebbe
+name: Bug report
+about: Something doesn't work as it should
 title: "[Bug] "
 labels: bug
 ---
 
-> ⚠️ Non incollare mai la tua chiave API in una issue.
+> ⚠️ Never paste your API key in an issue.
 
-**Cosa succede**
-Descrivi il problema.
+**What happens**
+Describe the problem.
 
-**Cosa ti aspettavi**
+**What you expected**
 
-**Come riprodurlo**
-1. Apri il modulo …
-2. Fai doppio clic su / premi "Compila tutto" …
+**How to reproduce it**
+1. Open the form …
+2. Double-click on / press "Fill the whole form" …
 3. …
 
-**Dettagli**
-- Versione di GhostAnswer (da `chrome://extensions`):
-- Versione di Chrome:
-- Effort selezionato (Istantaneo / Veloce / Bilanciato / Preciso):
-- Tipo di domanda (scelta multipla, griglia, data…):
-- Messaggio mostrato nel popup:
+**Details**
+- GhostAnswer version (from `chrome://extensions`):
+- Chrome version:
+- Selected effort (Instant / Fast / Balanced / Precise):
+- Question type (multiple choice, grid, date…):
+- Form language:
+- Message shown in the popup:
 
-**Console** (facoltativo)
-Messaggi `[GhostAnswer]` dalla console della pagina (F12) o del service worker.
+**Console** (optional)
+`[GhostAnswer]` messages from the page console (F12) or from the service worker.
