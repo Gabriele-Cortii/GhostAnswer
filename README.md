@@ -51,8 +51,8 @@
 Ti serve una chiave API di Gemini, gratuita: la crei su **https://aistudio.google.com/apikey** con un normale account Google, senza carta di credito.
 
 ```bash
-git clone https://github.com/<tuo-utente>/ghostanswer.git
-cd ghostanswer/extension
+git clone https://github.com/Gabriele-Cortii/GhostAnswer.git
+cd GhostAnswer/extension
 cp config.example.js config.js     # su Windows: copy config.example.js config.js
 ```
 
@@ -149,6 +149,6 @@ Le pull request sono benvenute: leggi [CONTRIBUTING.md](CONTRIBUTING.md). Le mod
 
 ## Licenza
 
-[MIT](LICENSE).
+[MIT](LICENSE) © 2026 Gabriele Corti.
 
 Google, Google Moduli (Google Forms), Chrome e Gemini sono marchi di Google LLC. Questo progetto è indipendente e non è affiliato né approvato da Google.
