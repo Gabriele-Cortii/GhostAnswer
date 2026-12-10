@@ -1,13 +1,16 @@
 const $ = id => document.getElementById(id);
 
-// The key is in config.js (loaded by popup.html, it may be missing)
-const GA_HAS_KEY = (() => {
-  let k = '';
-  try { k = self.GHOSTANSWER_API_KEY || ''; } catch { /* */ }
-  if (!k) { try { k = API_KEY; } catch { /* */ } } // older format
-  k = String(k || '').trim();
-  return !!k && !/^(PASTE_|INCOLLA)/.test(k);
-})();
+// The key stays in the service worker: the popup only asks whether it is configured.
+// (Asking also wakes the service worker up, so "Fill the whole form" starts faster.)
+let GA_HAS_KEY = true;
+async function checkKey() {
+  try {
+    const r = await chrome.runtime.sendMessage({ type: 'GFF_HAS_KEY' });
+    GA_HAS_KEY = !!r?.hasKey;
+  } catch {
+    GA_HAS_KEY = false;
+  }
+}
 
 let tabId = null;
 let status = null;
@@ -42,7 +45,10 @@ document.querySelectorAll('#effort button').forEach(b =>
 );
 
 async function init() {
-  const s = await chrome.storage.local.get({ model: 'gemini-flash-latest', dblClick: true, thinking: 'MEDIUM' });
+  const [s] = await Promise.all([
+    chrome.storage.local.get({ model: 'gemini-flash-latest', dblClick: true, thinking: 'MEDIUM' }),
+    checkKey()
+  ]);
   baseModel = s.model;
   renderEffort(s.thinking);
   $('noKey').hidden = GA_HAS_KEY;
@@ -118,7 +124,7 @@ function render() {
       break;
     case 'done':
       title = `Done: ${st.filled}/${st.total} answers filled in`;
-      detail = st.corrected ? `${st.corrected} wrong answers corrected` : '';
+      detail = [st.corrected ? `${st.corrected} wrong answers corrected` : '', st.message || ''].filter(Boolean).join(' · ');
       mode = 'determinate';
       pct = 100;
       job.dataset.kind = 'ok';
@@ -167,7 +173,7 @@ $('openOpts').addEventListener('click', e => {
 });
 
 $('cancel').addEventListener('click', () => {
-  if (tabId != null) chrome.runtime.sendMessage({ type: 'GFF_CANCEL', tabId });
+  if (tabId != null) chrome.runtime.sendMessage({ type: 'GFF_CANCEL', tabId }).catch(() => {});
 });
 
 async function ensureInjected(id) {

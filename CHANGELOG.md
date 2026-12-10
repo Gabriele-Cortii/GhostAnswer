@@ -4,6 +4,24 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.15.1] — 2026-12-10
+### Fixed
+- A request blocked by Gemini's safety filters was reported as "overloaded" and stopped the requests of every tab; it is now reported as blocked.
+- If Gemini's JSON was cut off, every answer was lost: the answers already received are now kept and filled in.
+- The last streamed line was lost when the stream didn't end with a newline.
+- When a request failed halfway, the questions already answered after the first unanswered one were not filled in.
+- A question image that never loaded blocked the whole request, and "Cancel" didn't stop it. Images now time out after 8 s, and images larger than 6 MB or in SVG format are not downloaded.
+- A page could cancel the requests of another tab.
+- Long requests (Precise effort) could be shown as "lost" in the popup after 90 s, and the page gave up after 120 s even while answers were still arriving.
+- Paragraph answers lost their line breaks.
+- A non-text answer from Gemini (e.g. a number) could stop the filling.
+- "Load available models" stayed on "Loading…" if the request failed.
+### Changed
+- The popup and the options no longer load `config.js`: the key stays in the service worker only.
+- On overload, only the tabs that used GhostAnswer are reset (not every open tab).
+- More sensitive fields are always skipped (one-time codes, security codes, social security numbers, password fields detected by label).
+- Requires Chrome 116 or later.
+
 ## [1.15.0] — 2026-12-10
 ### Changed
 - Interface, messages, documentation and code comments are now in English.
@@ -74,6 +92,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 ## [1.0.0]
 - First version: filling in Google Forms and HTML forms with the Gemini API.
 
-[Unreleased]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.15.0...HEAD
+[Unreleased]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.15.1...HEAD
+[1.15.1]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/Gabriele-Cortii/GhostAnswer/releases/tag/v1.14.0

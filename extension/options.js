@@ -31,7 +31,8 @@ $('save').addEventListener('click', async () => {
   TEXT.forEach(k => (data[k] = $(k).value.trim()));
   BOOL.forEach(k => (data[k] = $(k).checked));
   data.model = data.model.replace(/^models\//, '') || DEFAULTS.model;
-  data.temperature = Number($('temperature').value);
+  const t = Number($('temperature').value);
+  data.temperature = Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : DEFAULTS.temperature;
   await chrome.storage.local.set(data);
   setStatus('saveStatus', 'Saved ✓', 'ok');
   setTimeout(() => setStatus('saveStatus', ''), 2500);
@@ -39,7 +40,15 @@ $('save').addEventListener('click', async () => {
 
 $('loadModels').addEventListener('click', async () => {
   setStatus('testStatus', 'Loading models…');
-  const res = await chrome.runtime.sendMessage({ type: 'GFF_LIST_MODELS' });
+  $('loadModels').disabled = true;
+  let res;
+  try {
+    res = await chrome.runtime.sendMessage({ type: 'GFF_LIST_MODELS' });
+  } catch (e) {
+    res = { ok: false, error: e.message };
+  } finally {
+    $('loadModels').disabled = false;
+  }
   if (!res?.ok) return setStatus('testStatus', res?.error || 'Error', 'error');
   const list = $('modelList');
   list.innerHTML = '';
