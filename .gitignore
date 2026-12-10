@@ -1,0 +1,20 @@
+# La chiave API di Gemini: MAI nella repository
+extension/config.js
+config.js
+
+# Pacchetti generati
+*.zip
+*.crx
+*.pem
+dist/
+
+# Sistema operativo ed editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+
+# Node (se in futuro si aggiungono strumenti di build o test)
+node_modules/

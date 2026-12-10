@@ -1,0 +1,38 @@
+# Quando pubblichi un tag (es. v1.14.0) crea una release con lo zip dell'estensione.
+# Lo zip NON contiene config.js: chi lo scarica deve aggiungere la propria chiave.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Controlla che non ci siano chiavi nel codice
+        run: |
+          if [ -f extension/config.js ]; then echo "config.js non deve essere nella repository"; exit 1; fi
+          if grep -rEn "AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}" extension; then echo "Trovata una possibile chiave API"; exit 1; fi
+
+      - name: Verifica che la versione del tag corrisponda al manifest
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          MANIFEST=$(python3 -c "import json;print(json.load(open('extension/manifest.json'))['version'])")
+          if [ "$TAG" != "$MANIFEST" ]; then echo "Tag $TAG diverso dalla versione del manifest $MANIFEST"; exit 1; fi
+
+      - name: Crea lo zip
+        run: |
+          mkdir -p dist
+          cd extension && zip -r "../dist/ghostanswer-${GITHUB_REF_NAME}.zip" . -x "config.js"
+
+      - name: Pubblica la release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

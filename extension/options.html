@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <title>Opzioni – GhostAnswer</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="options">
+  <main>
+    <header>
+      <img src="icons/icon48.png" alt="" width="36" height="36">
+      <h1>GhostAnswer — Opzioni</h1>
+    </header>
+
+    <section>
+      <h2>Modello</h2>
+      <div class="inline">
+        <input id="model" list="modelList" placeholder="gemini-flash-latest">
+        <datalist id="modelList"></datalist>
+        <button id="loadModels" type="button">Carica modelli disponibili</button>
+      </div>
+      <p id="testStatus" class="status"></p>
+      <p class="muted">"gemini-flash-latest" punta sempre all'ultimo modello Flash (veloce ed economico). Per domande difficili puoi scegliere un modello Pro.</p>
+
+      <label class="field">Effort (velocità / precisione) — si cambia anche dal popup
+        <select id="thinking">
+          <option value="MINIMAL">⚡ Istantaneo (Flash-Lite, il più rapido)</option>
+          <option value="LOW">Veloce</option>
+          <option value="MEDIUM">Bilanciato</option>
+          <option value="HIGH">Preciso (più lento)</option>
+        </select>
+      </label>
+      <label class="field">Creatività (temperatura): <b id="tempVal"></b>
+        <input type="range" id="temperature" min="0" max="1" step="0.1">
+      </label>
+    </section>
+
+    <section>
+      <h2>Informazioni su di te</h2>
+      <p class="muted">Usate per i campi personali (nome, email, città…). Se un dato manca, Gemini lascia il campo vuoto invece di inventarlo.</p>
+      <textarea id="profile" rows="6" placeholder="Nome: Mario Rossi&#10;Email: mario.rossi@example.com&#10;Città: Roma&#10;Professione: ingegnere"></textarea>
+    </section>
+
+    <section>
+      <h2>Istruzioni aggiuntive</h2>
+      <textarea id="instructions" rows="4" placeholder="Es. Rispondi alle domande aperte in massimo 2 frasi, con tono formale."></textarea>
+    </section>
+
+    <section>
+      <h2>Comportamento</h2>
+      <p class="muted">L'estensione non mostra nulla sulla pagina: inserisce solo le risposte (sostituendo quelle sbagliate). Errori e dettagli finiscono nella console (F12).</p>
+      <label class="row"><input type="checkbox" id="dblClick"> Doppio clic su una domanda per rispondere solo a quella</label>
+      <p class="muted">Compila tutto il modulo: dal popup dell'estensione oppure con <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> (modificabile da chrome://extensions/shortcuts).<br>
+      Su Google Moduli il doppio clic è sempre attivo; sugli altri siti si attiva dopo aver aperto l'estensione una volta sulla pagina.</p>
+    </section>
+
+    <div class="actions">
+      <button id="save" class="primary">Salva</button>
+      <span id="saveStatus" class="status"></span>
+    </div>
+  </main>
+  <script src="config.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
