@@ -1,4 +1,4 @@
-# The Gemini API key: NEVER in the repository
+# Old location of the API key (versions before 1.16): NEVER in the repository
 extension/config.js
 config.js
 

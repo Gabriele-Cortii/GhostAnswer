@@ -12,7 +12,8 @@
   </header>
 
   <div id="noKey" class="notice" hidden>
-    Extension not configured: the API key is missing in <code>config.js</code> (see the README).
+    <span id="noKeyText">Add the API key of your AI service to start.</span>
+    <button id="addKey" type="button" class="primary small">Add API key</button>
   </div>
 
   <button id="run" class="primary">✨ Fill the whole form</button>
@@ -20,7 +21,7 @@
   <!-- Status of the work on the active tab -->
   <div id="job" class="job" hidden>
     <div class="job-head">
-      <span id="jobTitle">Gemini is thinking…</span>
+      <span id="jobTitle">Thinking…</span>
       <span id="jobTime" class="job-time"></span>
     </div>
     <div class="bar" id="bar"><div class="bar-fill" id="barFill"></div></div>
@@ -33,7 +34,7 @@
   <div class="effort">
     <div class="effort-label">Effort</div>
     <div class="seg" id="effort" role="radiogroup" aria-label="Effort">
-      <button type="button" role="radio" data-v="MINIMAL" title="Flash-Lite model, almost no reasoning">⚡ Instant</button>
+      <button type="button" role="radio" data-v="MINIMAL" title="Fast model, almost no reasoning">⚡ Instant</button>
       <button type="button" role="radio" data-v="LOW">Fast</button>
       <button type="button" role="radio" data-v="MEDIUM">Balanced</button>
       <button type="button" role="radio" data-v="HIGH">Precise</button>
@@ -45,9 +46,10 @@
   <label class="row"><input type="checkbox" id="dblClick"> Double-click to answer a question</label>
 
   <footer>
-    <span class="muted">Model: <b id="model">—</b></span>
+    <span class="muted"><span id="providerName">—</span> · <b id="model">—</b></span>
     <a href="#" id="openOpts">Options</a>
   </footer>
+  <script src="providers.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -4,6 +4,16 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.16.0] — 2026-12-10
+### Added
+- **Any AI provider**: Google Gemini, OpenAI, Anthropic Claude, OpenRouter, Groq, Mistral AI, xAI Grok and DeepSeek.
+- The API key is entered on the **Options page**, which opens by itself after installation. The provider is recognised from the shape of the key (or chosen by hand) and the key is checked on save.
+- Models, effort levels and options adapt to the provider: recommended and ⚡ Instant model per provider, effort translated into each API's own setting, levels that make no difference hidden, temperature hidden for Claude.
+- If a model rejects an optional setting (temperature, reasoning effort, JSON schema, images), the request is repeated without it and the model is remembered.
+### Changed
+- The key is no longer read from `config.js`: `config.example.js` was removed. Users updating from an older version are taken to the Options page to paste their key once.
+- Question images are sent only in PNG, JPEG, WebP or GIF, the formats every provider accepts.
+
 ## [1.15.1] — 2026-12-10
 ### Fixed
 - A request blocked by Gemini's safety filters was reported as "overloaded" and stopped the requests of every tab; it is now reported as blocked.
@@ -92,7 +102,8 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 ## [1.0.0]
 - First version: filling in Google Forms and HTML forms with the Gemini API.
 
-[Unreleased]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.15.1...HEAD
+[Unreleased]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.15.1...v1.16.0
 [1.15.1]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/Gabriele-Cortii/GhostAnswer/releases/tag/v1.14.0

@@ -604,7 +604,7 @@
         return true;
       }
       case 'yes_no': {
-        // also accepts the Italian words, in case Gemini answers in the language of the form
+        // also accepts the Italian words, in case the AI answers in the language of the form
         const yes = /^(yes|true|si|vero|1|accetto|accept|agree|ok)\b/.test(norm(answer));
         if (q.el.type === 'checkbox') return toggle(q.el, yes);
         if (yes) q.el.click();
@@ -646,7 +646,7 @@
   const log = (...a) => console.debug('[GhostAnswer]', ...a);
 
   // ---------- Answers: cache, requests in progress, progress ----------
-  // No pre-loading: Gemini is asked only when the user double-clicks or uses "Fill the whole form".
+  // No pre-loading: the AI is asked only when the user double-clicks or uses "Fill the whole form".
   // Answers already received stay in memory for this page.
   // "inflight" remembers which questions have already been asked and are waiting:
   // a second double-click (or "Fill the whole form") waits for that request instead of making another one.
@@ -663,7 +663,7 @@
   const waiters = new Map();
   const partialHandlers = new Map(); // request id -> function receiving the streamed answers
   let reqCounter = 0;
-  const GUARD_MS = 150000; // longer than the worst case of the service worker (queue + 60 s of reasoning + stream)
+  const GUARD_MS = 300000; // longer than the worst case of the service worker (queue + up to 120 s of reasoning + retries)
 
   function storeAnswer(q, a) {
     answerCache.set(sig(q), a);
@@ -734,7 +734,7 @@
     toAsk.forEach(q => inflight.set(sig(q), p));
   }
 
-  // Returns the answer to a question as soon as it is available (null if Gemini didn't give one)
+  // Returns the answer to a question as soon as it is available (null if the AI didn't give one)
   function answerFor(q) {
     if (answerCache.has(sig(q))) return Promise.resolve(answerCache.get(sig(q)));
     const req = inflight.get(sig(q));
@@ -776,7 +776,7 @@
     for (const q of askable) {
       let a = null;
       try {
-        a = await answerFor(q); // streamed: we fill in while Gemini writes the others
+        a = await answerFor(q); // streamed: we fill in while the AI writes the others
       } catch (e) {
         // request error (overload, key, etc.): this question has no answer, but the ones
         // already received before the error are still filled in (it costs no waiting)

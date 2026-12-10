@@ -1,16 +1,21 @@
 const $ = id => document.getElementById(id);
 
-// The key stays in the service worker: the popup only asks whether it is configured.
+// The popup only asks the service worker whether a key is configured and for which provider.
 // (Asking also wakes the service worker up, so "Fill the whole form" starts faster.)
 let GA_HAS_KEY = true;
+let keySet = true;
+let providerId = '';
 async function checkKey() {
   try {
     const r = await chrome.runtime.sendMessage({ type: 'GFF_HAS_KEY' });
     GA_HAS_KEY = !!r?.hasKey;
+    keySet = !!r?.keySet;
+    providerId = r?.provider || '';
   } catch {
     GA_HAS_KEY = false;
   }
 }
+const aiShort = () => GA_PROVIDERS[providerId]?.short || 'The AI';
 
 let tabId = null;
 let status = null;
@@ -23,18 +28,21 @@ const KIND = {
 const STALE_BUSY_MS = 90 * 1000;   // a "busy" status stuck for more than 90 s is considered lost
 const SHOW_DONE_MS = 10 * 60 * 1000;   // outcomes stay visible for 10 minutes
 
-const EFFORT_HINT = {
-  MINIMAL: 'Almost instant answers. Uses Flash-Lite: ideal for double-click and simple questions.',
-  LOW: 'Short reasoning: quick and reliable for most forms.',
-  MEDIUM: 'Thinks more before answering: more accurate, a few seconds slower.',
-  HIGH: 'Maximum accuracy for hard quizzes. The slowest.'
-};
-let baseModel = 'gemini-flash-latest';
+let baseModel = '';
 
+// Shows only the effort levels the provider supports, with hints and model for that provider
 function renderEffort(v) {
-  document.querySelectorAll('#effort button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.v === v)));
-  $('effortHint').textContent = EFFORT_HINT[v] || '';
-  $('model').textContent = v === 'MINIMAL' ? 'gemini-flash-lite-latest' : baseModel;
+  const p = GA_PROVIDERS[providerId];
+  const effort = gaEffortFor(providerId, v);
+  const hints = gaEffortHints(providerId);
+  document.querySelectorAll('#effort button').forEach(b => {
+    b.hidden = !!p && !p.efforts.includes(b.dataset.v);
+    b.setAttribute('aria-checked', String(b.dataset.v === effort));
+    if (b.dataset.v === 'MINIMAL' && p) b.title = `${p.instantModel}, almost no reasoning`;
+  });
+  $('effortHint').textContent = hints[effort] || '';
+  $('providerName').textContent = p ? p.short : 'No provider';
+  $('model').textContent = p ? gaModelFor(providerId, baseModel, effort) : '—';
 }
 
 document.querySelectorAll('#effort button').forEach(b =>
@@ -46,12 +54,16 @@ document.querySelectorAll('#effort button').forEach(b =>
 
 async function init() {
   const [s] = await Promise.all([
-    chrome.storage.local.get({ model: 'gemini-flash-latest', dblClick: true, thinking: 'MEDIUM' }),
+    chrome.storage.local.get({ model: '', dblClick: true, thinking: 'MEDIUM' }),
     checkKey()
   ]);
   baseModel = s.model;
   renderEffort(s.thinking);
   $('noKey').hidden = GA_HAS_KEY;
+  $('noKeyText').textContent = keySet
+    ? 'API key not recognised: choose the provider in the options.'
+    : 'Add the API key of your AI service (Gemini, OpenAI, Claude…) to start.';
+  $('addKey').textContent = keySet ? 'Open options' : 'Add API key';
   $('run').disabled = !GA_HAS_KEY;
   $('dblClick').checked = s.dblClick;
 
@@ -102,7 +114,7 @@ function render() {
       detail = `${st.count || ''} questions`;
       break;
     case 'thinking': {
-      title = 'Gemini is thinking…';
+      title = `${aiShort()} is thinking…`;
       const parts = [];
       if (st.count) parts.push(`${st.count} ${st.count === 1 ? 'question' : 'questions'}`);
       if (st.model) parts.push(st.fallback ? `alternative model: ${st.model}` : st.model);
@@ -167,6 +179,7 @@ function renderTime() {
 }
 
 $('dblClick').addEventListener('change', e => chrome.storage.local.set({ dblClick: e.target.checked }));
+$('addKey').addEventListener('click', () => chrome.runtime.openOptionsPage());
 $('openOpts').addEventListener('click', e => {
   e.preventDefault();
   chrome.runtime.openOptionsPage();

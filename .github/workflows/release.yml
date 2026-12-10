@@ -1,5 +1,5 @@
 # When you push a tag (e.g. v1.14.0), creates a release with the extension zip.
-# The zip does NOT contain config.js: whoever downloads it must add their own key.
+# The zip contains no API key: whoever installs it enters their own key on the Options page.
 name: Release
 
 on:
@@ -18,7 +18,7 @@ jobs:
       - name: Check that there are no keys in the code
         run: |
           if [ -f extension/config.js ]; then echo "config.js must not be in the repository"; exit 1; fi
-          if grep -rEn "AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}" extension; then echo "Possible API key found"; exit 1; fi
+          if grep -rEn "AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}|sk-(ant-|or-|proj-)?[0-9A-Za-z_-]{20,}|gsk_[0-9A-Za-z]{20,}|xai-[0-9A-Za-z]{20,}" extension; then echo "Possible API key found"; exit 1; fi
 
       - name: Check that the tag version matches the manifest
         run: |

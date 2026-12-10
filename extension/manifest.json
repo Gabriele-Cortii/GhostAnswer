@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "GhostAnswer",
-  "version": "1.15.1",
+  "version": "1.16.0",
   "minimum_chrome_version": "116",
-  "description": "Invisible agent that answers Google Forms and web form questions with your own Gemini API key.",
+  "description": "Invisible agent that answers Google Forms and web form questions with your own AI API key (Gemini, OpenAI, Claude, OpenRouter, Groq, Mistral, Grok, DeepSeek).",
   "permissions": [
     "storage",
     "activeTab",
@@ -11,6 +11,13 @@
   ],
   "host_permissions": [
     "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://openrouter.ai/*",
+    "https://api.groq.com/*",
+    "https://api.mistral.ai/*",
+    "https://api.x.ai/*",
+    "https://api.deepseek.com/*",
     "https://*.googleusercontent.com/*",
     "https://docs.google.com/forms/*"
   ],
@@ -51,7 +58,7 @@
       "suggested_key": {
         "default": "Alt+Shift+G"
       },
-      "description": "Fill the whole form with Gemini"
+      "description": "Fill the whole form with AI"
     }
   }
 }

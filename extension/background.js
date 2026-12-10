@@ -1,33 +1,40 @@
-// Service worker: the only place that talks to the Gemini API (the key never reaches the page).
+// Service worker: the only place that talks to the AI provider (the key never reaches the page).
+//
+// The user enters the API key on the Options page (it is opened automatically after installation).
+// The provider is recognised from the key (Gemini, OpenAI, Claude, OpenRouter, Groq, Mistral, Grok,
+// DeepSeek): models, effort and the format of the requests adapt to it. See providers.js.
+importScripts('providers.js');
 
-// The key lives in config.js (excluded from the repository). If it is missing, the extension
-// still starts and the popup reports that it is not configured.
-try { importScripts('config.js'); } catch { /* config.js missing */ }
-function readKey() {
-  try { if (self.GHOSTANSWER_API_KEY) return String(self.GHOSTANSWER_API_KEY).trim(); } catch { /* */ }
-  try { return String(API_KEY).trim(); } catch { return ''; } // format used by older versions
-}
-const GA_KEY = readKey();
-const GA_HAS_KEY = !!GA_KEY && !/^(PASTE_|INCOLLA)/.test(GA_KEY);
-
-const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const ANTHROPIC_BASE = 'https://api.anthropic.com/v1';
+const ANTHROPIC_VERSION = '2026-10-21';
+const ANTHROPIC_FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 const DEFAULTS = {
-  model: 'gemini-flash-latest',
+  apiKey: '',
+  provider: '', // '' = recognised from the key
+  model: '',    // '' = the provider's default model
   temperature: 0.2,
   profile: '',
   instructions: '',
   dblClick: true,
-  // Effort: MINIMAL = Instant (Flash-Lite), LOW = Fast, MEDIUM = Balanced, HIGH = Precise
+  // Effort: MINIMAL = Instant (fast model), LOW = Fast, MEDIUM = Balanced, HIGH = Precise
   thinking: 'MEDIUM'
 };
 
 async function getSettings() {
   const s = await chrome.storage.local.get(DEFAULTS);
-  s.apiKey = GA_HAS_KEY ? GA_KEY : '';
+  s.apiKey = String(s.apiKey || '').trim();
+  s.providerId = gaProviderId(s);
+  s.p = GA_PROVIDERS[s.providerId] || null;
   return s;
 }
 
+const aiName = p => p?.short || 'The AI';
+const aiError = (text, extra) => Object.assign(new Error(text), extra);
+const cancelledError = () => aiError('Cancelled.', { cancelled: true });
+
+// Gemini wants its own schema dialect (upper-case types); the others use JSON Schema
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -41,6 +48,31 @@ const RESPONSE_SCHEMA = {
           choices: {
             type: 'ARRAY',
             items: { type: 'STRING' },
+            description: 'For multi_select: the exact texts of the options to select.'
+          }
+        },
+        required: ['id', 'answer']
+      }
+    }
+  },
+  required: ['answers']
+};
+
+const JSON_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    answers: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', description: 'The question id, copied exactly.' },
+          answer: { type: 'string', description: 'Text answer, or the exact text of the chosen option.' },
+          choices: {
+            type: 'array',
+            items: { type: 'string' },
             description: 'For multi_select: the exact texts of the options to select.'
           }
         },
@@ -69,6 +101,13 @@ function buildSystemPrompt(s) {
     '- For open questions write a natural, relevant answer, in the language of the form.\n' +
     '- If the question asks for personal data, use ONLY the information in the user profile; if it is missing, leave "answer" empty.\n' +
     '- Never make up personal data (names, emails, phone numbers, addresses).';
+  // Gemini is held to the schema by the API; the others are also told the format in the prompt
+  if (s.p?.api !== 'gemini') {
+    txt +=
+      '\n\nReply with ONLY a JSON object, without any other text or code fences, in this form:\n' +
+      '{"answers":[{"id":"<question id>","answer":"<text>","choices":["<option>"]}]}\n' +
+      '"choices" is only needed for multi_select and grid_checkbox.';
+  }
   if (s.profile.trim()) txt += '\n\nUser profile:\n' + s.profile.trim();
   if (s.instructions.trim()) txt += '\n\nAdditional instructions from the user:\n' + s.instructions.trim();
   return txt;
@@ -84,24 +123,27 @@ function buildUserPrompt(form, questions) {
   );
 }
 
-function cleanModel(model) {
-  return (model || DEFAULTS.model).trim().replace(/^models\//, '');
+function cleanModel(model, p) {
+  return (model || p?.defaultModel || '').trim().replace(/^models\//, '');
 }
 
-// Maximum wait for the first data: depends on how much Gemini has to think
+// Maximum wait for the first data: depends on how much the model has to think.
+// Gemini streams its reasoning quickly; the other providers can stay silent while they reason.
 const FIRST_BYTE_TIMEOUT_MS = 45000; // default value
 const FIRST_BYTE_BY_EFFORT = { MINIMAL: 15000, LOW: 25000, MEDIUM: 40000, HIGH: 60000 };
-const IDLE_TIMEOUT_MS = 30000;       // stream stalled for 30 s = Gemini overloaded
+const SLOW_FIRST_BYTE_BY_EFFORT = { MINIMAL: 20000, LOW: 40000, MEDIUM: 60000, HIGH: 120000 };
+const IDLE_TIMEOUT_MS = 30000;       // Gemini stream stalled for 30 s = overloaded
 
-function httpError(res, data, model) {
-  const msg = data?.error?.message || res.statusText;
-  let text = `Gemini error ${res.status}: ${msg}`;
-  if (res.status === 400 && /api key/i.test(msg)) text = 'Invalid API key.';
-  else if (res.status === 403) text = 'Access denied: check the API key and that the Gemini API is enabled.';
-  else if (res.status === 404) text = `Model "${cleanModel(model)}" not found.`;
+function httpError(name, res, data, model) {
+  const msg = data?.error?.message || data?.message || (typeof data?.detail === 'string' ? data.detail : '') || res.statusText || '';
+  let text = `${name} error ${res.status}: ${msg}`;
+  if (res.status === 401 || (res.status === 400 && /api[ _-]?key/i.test(msg))) text = 'Invalid API key.';
+  else if (res.status === 402) text = `${name}: not enough credit on the account (402).`;
+  else if (res.status === 403) text = `Access denied by ${name}: check the API key and its permissions. ${msg}`.trim();
+  else if (res.status === 404) text = `Model "${model}" not found.`;
   else if (res.status === 429) text = 'Request limit reached (429).';
-  else if (res.status >= 500) text = `Gemini is overloaded right now (${res.status}).`;
-  return Object.assign(new Error(text), { status: res.status });
+  else if (res.status >= 500) text = `${name} is overloaded right now (${res.status}).`;
+  return aiError(text, { status: res.status, detail: msg });
 }
 
 // Pulls each element of "answers" out of the incoming JSON as soon as it is complete,
@@ -147,54 +189,50 @@ class AnswerStreamParser {
   }
 }
 
-// Returns { text, answers }: the full JSON text and the answers already extracted from the stream
-async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstByteMs = FIRST_BYTE_TIMEOUT_MS) {
-  if (ctl?.signal.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
+// Sends one streaming request and reads its SSE lines ("data: {...}").
+// parse(evt, st) returns the piece of answer text contained in the event (it can set st.blocked).
+// Returns { text, answers }: the full JSON text and the answers already extracted from the stream.
+async function streamRequest({ name, url, headers, body, parse, ctl, onAnswer = () => {}, firstByteMs, idleMs }) {
+  if (ctl?.signal.aborted) throw cancelledError();
   const attempt = new AbortController();
   const onAbort = () => attempt.abort();
   ctl?.signal.addEventListener('abort', onAbort);
   let timer = setTimeout(() => attempt.abort(), firstByteMs);
-  const bump = () => { clearTimeout(timer); timer = setTimeout(() => attempt.abort(), IDLE_TIMEOUT_MS); };
+  const bump = () => { clearTimeout(timer); timer = setTimeout(() => attempt.abort(), idleMs); };
   const fail = e => {
-    if (ctl?.signal.aborted) return Object.assign(new Error('Cancelled.'), { cancelled: true });
-    if (e?.name === 'AbortError') return Object.assign(new Error('Gemini did not respond in time.'), { status: 504, timeout: true });
+    if (ctl?.signal.aborted) return cancelledError();
+    if (e?.name === 'AbortError') return aiError(`${name} did not respond in time.`, { status: 504, timeout: true });
     if (e?.status || e?.blocked || e?.empty) return e; // errors we created ourselves: keep them as they are
-    return Object.assign(new Error('Connection to Gemini interrupted.'), { status: 503 });
+    return aiError(`Connection to ${name} interrupted.`, { status: 503 });
   };
 
   try {
-    const res = await fetch(`${API_BASE}/models/${encodeURIComponent(cleanModel(model))}:streamGenerateContent?alt=sse`, {
+    const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(body),
+      credentials: 'omit',
       signal: attempt.signal
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      throw httpError(res, data, model);
+      throw httpError(name, res, data, body.model || '');
     }
 
-    // read the SSE stream: lines "data: {...}"
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     const parser = new AnswerStreamParser(onAnswer);
+    const st = { blocked: '' };
     let pending = '';
     let text = '';
-    let blocked = '';
-    let finish = '';
     const handleLine = raw => {
       const line = raw.trim();
       if (!line.startsWith('data:')) return;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === '[DONE]') return;
       let evt;
-      try { evt = JSON.parse(line.slice(5)); } catch { return; }
-      if (evt.error) throw Object.assign(new Error(evt.error.message || 'Gemini error'), { status: evt.error.code || 503 });
-      if (evt.promptFeedback?.blockReason) blocked = evt.promptFeedback.blockReason;
-      const cand = evt.candidates?.[0];
-      if (cand?.finishReason) finish = cand.finishReason;
-      const piece = (cand?.content?.parts || [])
-        .filter(p => !p.thought && typeof p.text === 'string')
-        .map(p => p.text)
-        .join('');
+      try { evt = JSON.parse(payload); } catch { return; }
+      const piece = parse(evt, st);
       if (piece) {
         text += piece;
         parser.push(piece);
@@ -215,10 +253,8 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
     handleLine(pending + dec.decode()); // last line, if the stream didn't end with a newline
     if (!text) {
       // blocked by the safety filters: trying again (or with another model) won't help
-      if (blocked || /SAFETY|PROHIBITED|BLOCKLIST|SPII/.test(finish)) {
-        throw Object.assign(new Error(`Request blocked by Gemini (${blocked || finish}).`), { blocked: true });
-      }
-      throw Object.assign(new Error('Gemini returned no answers.'), { empty: true });
+      if (st.blocked) throw aiError(`Request blocked by ${name} (${st.blocked}).`, { blocked: true });
+      throw aiError(`${name} returned no answers.`, { empty: true });
     }
     return { text, answers: parser.answers };
   } catch (e) {
@@ -230,8 +266,183 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
 }
 
 // ---------------------------------------------------------------------
+//  One adapter per API family. Each one translates the same request
+//  { system, userText, images, temperature, effort } into the provider's format.
+//  "drop" holds the features the model has already rejected (they are not sent again).
+// ---------------------------------------------------------------------
+const imageLabel = img => ({ text: `Image ${img.ref}:` });
+
+const ADAPTERS = {
+  gemini(s, model, req, drop, ctl, onAnswer, timing) {
+    const parts = [{ text: req.userText }];
+    if (!drop.has('images')) for (const img of req.images) parts.push(imageLabel(img), { inlineData: { mimeType: img.mimeType, data: img.data } });
+    const generationConfig = { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA };
+    if (!drop.has('temperature')) generationConfig.temperature = req.temperature;
+    // Flash-Lite models already think at the minimum; the others are set to the chosen level
+    if (req.effort !== 'MINIMAL' && !/lite/.test(model) && !drop.has('effort')) generationConfig.thinkingConfig = { thinkingLevel: req.effort };
+    return streamRequest({
+      name: aiName(s.p),
+      url: `${GEMINI_BASE}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+      headers: { 'x-goog-api-key': s.apiKey },
+      body: { systemInstruction: { parts: [{ text: req.system }] }, contents: [{ role: 'user', parts }], generationConfig },
+      parse(evt, st) {
+        if (evt.error) throw aiError(evt.error.message || 'Gemini error', { status: evt.error.code || 503 });
+        if (evt.promptFeedback?.blockReason) st.blocked = evt.promptFeedback.blockReason;
+        const cand = evt.candidates?.[0];
+        if (/SAFETY|PROHIBITED|BLOCKLIST|SPII/.test(cand?.finishReason || '')) st.blocked = cand.finishReason;
+        return (cand?.content?.parts || []).filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
+      },
+      ctl, onAnswer, ...timing
+    });
+  },
+
+  // OpenAI and the providers with the same API (OpenRouter, Groq, Mistral, xAI, DeepSeek)
+  openai(s, model, req, drop, ctl, onAnswer, timing) {
+    const p = s.p;
+    const withImages = req.images.length && !drop.has('images');
+    const content = withImages
+      ? [{ type: 'text', text: req.userText }, ...req.images.flatMap(img => [
+        { type: 'text', text: `Image ${img.ref}:` },
+        { type: 'image_url', image_url: { url: `data:${img.mimeType};base64,${img.data}` } }
+      ])]
+      : req.userText;
+    const body = {
+      model,
+      stream: true,
+      messages: [{ role: 'system', content: req.system }, { role: 'user', content }]
+    };
+    if (p.temperature && !drop.has('temperature')) body.temperature = req.temperature;
+    // some providers cut the answer short by default (DeepSeek: 4096 tokens): long forms need more
+    if (p.maxTokens && !drop.has('maxTokens')) body.max_tokens = p.maxTokens;
+    if (!drop.has('json')) {
+      body.response_format = drop.has('schema')
+        ? { type: 'json_object' }
+        : { type: 'json_schema', json_schema: { name: 'form_answers', schema: JSON_SCHEMA } };
+    }
+    if (p.effortParam && !drop.has('effort')) {
+      const level = req.effort === 'MINIMAL' ? (p.minimalEffort || 'low') : req.effort.toLowerCase();
+      if (p.effortParam === 'reasoning') body.reasoning = { effort: level };
+      else body.reasoning_effort = level;
+    }
+    const headers = { Authorization: `Bearer ${s.apiKey}` };
+    if (s.providerId === 'openrouter') headers['X-Title'] = 'GhostAnswer';
+    return streamRequest({
+      name: aiName(p),
+      url: `${p.base}/chat/completions`,
+      headers,
+      body,
+      parse(evt, st) {
+        if (evt.error) throw aiError(evt.error.message || `${aiName(p)} error`, { status: Number(evt.error.code) || 503 });
+        const c = evt.choices?.[0];
+        if (c?.finish_reason === 'content_filter') st.blocked = 'content_filter';
+        const d = c?.delta?.content;
+        if (typeof d === 'string') return d;
+        // Mistral's reasoning models send a list of pieces: only the "text" ones are the answer
+        if (Array.isArray(d)) return d.filter(x => x?.type === 'text' && typeof x.text === 'string').map(x => x.text).join('');
+        return '';
+      },
+      ctl, onAnswer, ...timing
+    });
+  },
+
+  anthropic(s, model, req, drop, ctl, onAnswer, timing) {
+    const content = [{ type: 'text', text: req.userText }];
+    if (!drop.has('images')) {
+      for (const img of req.images) {
+        content.push({ type: 'text', text: `Image ${img.ref}:` }, { type: 'image', source: { type: 'base64', media_type: img.mimeType, data: img.data } });
+      }
+    }
+    const body = {
+      model,
+      max_tokens: drop.has('maxTokens') ? 8192 : 64000,
+      stream: true,
+      system: req.system,
+      messages: [{ role: 'user', content }]
+    };
+    const outputConfig = {};
+    if (!drop.has('effort')) outputConfig.effort = req.effort === 'MINIMAL' ? 'low' : req.effort.toLowerCase();
+    if (!drop.has('schema')) outputConfig.format = { type: 'json_schema', schema: JSON_SCHEMA };
+    if (Object.keys(outputConfig).length) body.output_config = outputConfig;
+    const headers = {
+      'x-api-key': s.apiKey,
+      'anthropic-version': ANTHROPIC_VERSION,
+      'anthropic-dangerous-direct-browser-access': 'true'
+    };
+    // on a safety refusal the API retries by itself on a suitable model
+    if (/^claude-(opus-5|sonnet-5-5|fable-5-[12])\b/.test(model) && !drop.has('fallbacks')) {
+      headers['anthropic-beta'] = ANTHROPIC_FALLBACK_BETA;
+      body.fallbacks = 'default';
+    }
+    return streamRequest({
+      name: aiName(s.p),
+      url: `${ANTHROPIC_BASE}/messages`,
+      headers,
+      body,
+      parse(evt, st) {
+        if (evt.type === 'error') {
+          const t = evt.error?.type;
+          const status = t === 'overloaded_error' ? 529 : t === 'rate_limit_error' ? 429 : t === 'invalid_request_error' ? 400 : 503;
+          throw aiError(`Claude error: ${evt.error?.message || t}`, { status, detail: evt.error?.message || '' });
+        }
+        if (evt.type === 'message_delta' && evt.delta?.stop_reason === 'refusal') st.blocked = 'refusal';
+        if (evt.type === 'content_block_delta' && evt.delta?.type === 'text_delta') return evt.delta.text || '';
+        return '';
+      },
+      ctl, onAnswer, ...timing
+    });
+  }
+};
+
+// Optional features that not every model accepts. When a model rejects one (error 400),
+// the request is repeated without it and the model is remembered, so it isn't sent again.
+const FEATURES = [
+  ['temperature', /temperature/i],
+  ['effort', /reasoning|effort|think/i],
+  ['schema', /response_format|json_schema|json schema|output_config|structured/i],
+  ['images', /image|vision|multimodal|content must be a string/i],
+  ['fallbacks', /fallback/i],
+  ['maxTokens', /max_tokens|max tokens/i]
+];
+const dropped = new Map(); // "provider:model" -> Set of rejected features
+
+function featureToDrop(msg, drop, req) {
+  for (const [f, re] of FEATURES) {
+    if (!re.test(msg)) continue;
+    if (f === 'images' && !req.images.length) continue;
+    if (f === 'schema' && drop.has('schema')) {
+      if (!drop.has('json')) return 'json'; // second step: no format constraint at all
+      continue;
+    }
+    if (!drop.has(f)) return f;
+  }
+  return null;
+}
+
+async function callModel(s, model, req, ctl, onAnswer, timing) {
+  const key = `${s.providerId}:${model}`;
+  // shared by parallel requests to the same model: one rejection is enough for all of them
+  let drop = dropped.get(key);
+  if (!drop) dropped.set(key, (drop = new Set()));
+  for (let i = 0; ; i++) {
+    const sent = new Set(drop); // what this attempt left out (another request may learn more meanwhile)
+    try {
+      return await ADAPTERS[s.p.api](s, model, req, sent, ctl, onAnswer, timing);
+    } catch (e) {
+      if ((e.status !== 400 && e.status !== 422) || i >= 5) throw e;
+      const f = featureToDrop(e.detail || e.message, sent, req);
+      if (!f) throw e;
+      // a parallel request may already have learned it: then just retry
+      if (!drop.has(f)) {
+        console.info(`GhostAnswer: ${model} doesn't accept "${f}", retrying without it`);
+        drop.add(f);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
 //  Error and overload handling
-//  - 503/500 returned IMMEDIATELY by Google ("high demand"): the overload concerns that model.
+//  - 503/500/529 returned IMMEDIATELY by the provider: the overload concerns that model.
 //    We switch instantly to an alternative model (no waiting) and the overloaded
 //    model is "paused" for 60 s, so the following requests don't hit it again.
 //  - 429 (model limit) and 404 (model does not exist): same behaviour, without the long pause.
@@ -239,83 +450,63 @@ async function callGemini(apiKey, model, body, ctl, onAnswer = () => {}, firstBy
 //    is emptied, the error goes to the popup and the next request starts from scratch.
 // ---------------------------------------------------------------------
 const MAX_FALLBACK_MODELS = 3;
-const STATIC_FALLBACKS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest'];
 const COOLDOWN_MS = 60000;
-const cooling = new Map(); // model -> avoid it until this time
-let fallbackCache = null;
-const OVERLOAD_MSG = 'Gemini is overloaded right now: all requests have been stopped. Try again in a few seconds.';
+const cooling = new Map(); // "provider:model" -> avoid it until this time
+const fallbackCache = new Map(); // provider -> models discovered for the key
+const overloadMsg = p => `${aiName(p)} is overloaded right now: all requests have been stopped. Try again in a few seconds.`;
+let lastOverloadMsg = overloadMsg(null);
 
-const isCooling = m => (cooling.get(m) || 0) > Date.now();
-function coolDown(m, ms = COOLDOWN_MS) {
-  cooling.set(m, Date.now() + ms);
-}
-
-// Text Flash models available for the key, newest first
-async function discoverFallbacks(apiKey) {
-  if (fallbackCache) return fallbackCache;
+// Text Flash models available for a Gemini key, newest first
+async function discoverFallbacks(s) {
+  if (s.p.api !== 'gemini') return [];
+  if (fallbackCache.has(s.apiKey)) return fallbackCache.get(s.apiKey);
   try {
-    const models = await listModels(apiKey);
+    const models = await listModels(s.providerId, s.apiKey);
     const ver = id => {
       const m = id.match(/gemini-(\d+(?:\.\d+)?)/);
       return m ? parseFloat(m[1]) : 0;
     };
-    fallbackCache = models
+    const list = models
       .map(m => m.id)
       .filter(id => /flash|pro/.test(id) && !/image|tts|audio|live|embedding|vision|robotics|computer|exp|native|learnlm/i.test(id))
       .sort((a, b) => ver(b) - ver(a) || (/lite/.test(a) ? 1 : 0) - (/lite/.test(b) ? 1 : 0) || (/pro/.test(a) ? 1 : 0) - (/pro/.test(b) ? 1 : 0));
-    return fallbackCache;
+    fallbackCache.set(s.apiKey, list);
+    return list;
   } catch {
     return []; // network error: don't remember it, try again next time
   }
 }
 
-// Models that rejected the thinking parameter (we don't send it to them again)
-const noThinking = new Set();
-
-function bodyFor(model, body, level) {
-  // Flash-Lite models already think at the minimum; the others are set to the chosen level
-  if (!level || /lite/.test(model) || noThinking.has(model)) return body;
-  return { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: level } } };
-}
-
-async function callModel(apiKey, model, body, level, ctl, onAnswer, firstByteMs) {
-  try {
-    return await callGemini(apiKey, model, bodyFor(model, body, level), ctl, onAnswer, firstByteMs);
-  } catch (e) {
-    if (e.status === 400 && /think/i.test(e.message) && !noThinking.has(model)) {
-      noThinking.add(model); // the model doesn't accept that level: retry without it
-      return callGemini(apiKey, model, body, ctl, onAnswer, firstByteMs);
-    }
-    throw e;
-  }
-}
-
-async function callWithFallback(apiKey, model, body, level, ctl, onStep = () => {}, onAnswer, firstByteMs) {
-  const first = cleanModel(model);
+async function callWithFallback(s, model, req, ctl, onStep = () => {}, onAnswer, timing) {
+  const first = cleanModel(model, s.p);
+  const ck = m => `${s.providerId}:${m}`;
+  const isCooling = m => (cooling.get(ck(m)) || 0) > Date.now();
+  const coolDown = (m, ms = COOLDOWN_MS) => cooling.set(ck(m), Date.now() + ms);
   const tried = [];
   // models "paused" because of overload go to the end of the list
   const order = list => {
     const uniq = list.filter((m, i, a) => m && a.indexOf(m) === i);
     return [...uniq.filter(m => !isCooling(m)), ...uniq.filter(isCooling)];
   };
-  let candidates = order([first, ...STATIC_FALLBACKS]);
+  let candidates = order([first, ...(s.p.fallbacks || [])]);
   let discovered = false;
   let lastErr;
   let overloads = 0;
+  const overload = () => aiError(overloadMsg(s.p), { overload: true });
 
   while (tried.length < 1 + MAX_FALLBACK_MODELS) {
     let m = candidates.find(c => !tried.includes(c));
     if (!m && !discovered) {
       discovered = true;
-      candidates = order([...candidates, ...(await discoverFallbacks(apiKey))]);
+      candidates = order([...candidates, ...(await discoverFallbacks(s))]);
       m = candidates.find(c => !tried.includes(c));
     }
     if (!m) break;
-    if (ctl?.signal.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
+    if (ctl?.signal.aborted) throw cancelledError();
     tried.push(m);
     onStep({ model: m, attempt: 1, fallback: m !== first });
     try {
-      const result = await callModel(apiKey, m, body, level, ctl, onAnswer, firstByteMs);
+      const result = await callModel(s, m, req, ctl, onAnswer, timing);
       if (m !== first) console.info(`GhostAnswer: answered with the alternative model ${m}`);
       return result;
     } catch (e) {
@@ -323,9 +514,9 @@ async function callWithFallback(apiKey, model, body, level, ctl, onStep = () => 
       lastErr = e;
       if (e.empty) continue; // empty answer: try another model, it's not an overload
       if (e.timeout) {
-        // Gemini silent or stream stalled: this is what blocks everything -> full stop
+        // provider silent or stream stalled: this is what blocks everything -> full stop
         coolDown(m);
-        throw Object.assign(new Error(OVERLOAD_MSG), { overload: true });
+        throw overload();
       }
       if (e.status >= 500) {
         // overload reported immediately: pause the model and try the next one right away
@@ -339,8 +530,8 @@ async function callWithFallback(apiKey, model, body, level, ctl, onStep = () => 
     }
   }
   // all the models tried are overloaded -> full stop and restart from scratch
-  if (overloads) throw Object.assign(new Error(OVERLOAD_MSG), { overload: true });
-  if (lastErr?.status === 429) throw new Error('Free request limit reached on all models. Try again in a few minutes.');
+  if (overloads) throw overload();
+  if (lastErr?.status === 429) throw new Error('Request limit reached on all models. Try again in a few minutes.');
   throw lastErr || new Error('Unknown error.');
 }
 
@@ -354,9 +545,10 @@ function parseJson(text) {
   }
 }
 
-// Downloads the question images and converts them to base64 for Gemini
+// Downloads the question images and converts them to base64
 const MAX_IMAGES = 16;
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+const IMAGE_TYPES = /^image\/(png|jpeg|webp|gif)$/; // accepted by every provider
 
 function toBase64(buf) {
   const bytes = new Uint8Array(buf);
@@ -376,8 +568,8 @@ async function loadImage(url, signal) {
   const timeout = AbortSignal.timeout(IMAGE_TIMEOUT_MS);
   const res = await fetch(url, { credentials: 'omit', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) return null;
-  const mime = (res.headers.get('content-type') || 'image/png').split(';')[0].trim().toLowerCase();
-  if (!mime.startsWith('image/') || mime === 'image/svg+xml') return null; // Gemini doesn't read SVG
+  const mime = (res.headers.get('content-type') || 'image/png').split(';')[0].trim().toLowerCase().replace('image/jpg', 'image/jpeg');
+  if (!IMAGE_TYPES.test(mime)) return null; // SVG and rarer formats are not read by the models
   if (Number(res.headers.get('content-length')) > MAX_IMAGE_BYTES) return null; // too big: don't download it
   const buf = await res.arrayBuffer();
   if (buf.byteLength > MAX_IMAGE_BYTES) return null;
@@ -388,61 +580,88 @@ async function loadImage(url, signal) {
 }
 
 // all images downloaded together, not one at a time
-async function imageParts(images = [], signal) {
+async function loadImages(images = [], signal) {
   const list = (Array.isArray(images) ? images : []).filter(i => i && i.url).slice(0, MAX_IMAGES);
   const loaded = await Promise.all(list.map(({ url }) => loadImage(url, signal).catch(() => null)));
-  if (signal?.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
-  const parts = [];
-  list.forEach(({ ref }, i) => {
-    if (loaded[i]) parts.push({ text: `Image ${ref}:` }, { inlineData: loaded[i] });
-  });
-  return parts;
+  if (signal?.aborted) throw cancelledError();
+  return list.map(({ ref }, i) => (loaded[i] ? { ref, ...loaded[i] } : null)).filter(Boolean);
 }
 
-async function askGemini({ form, questions, images }, ctl, onStep, onAnswer) {
+const NO_KEY_MSG = 'API key missing: add it in the GhostAnswer options.';
+const UNKNOWN_PROVIDER_MSG = 'API key not recognised: choose the provider in the GhostAnswer options.';
+
+async function askAI({ form, questions, images }, ctl, onStep, onAnswer) {
   const s = await getSettings();
-  if (!s.apiKey) throw new Error('API key not configured in config.js.');
+  if (!s.apiKey) throw new Error(NO_KEY_MSG);
+  if (!s.p) throw new Error(UNKNOWN_PROVIDER_MSG);
+  lastOverloadMsg = overloadMsg(s.p);
 
-  const body = {
-    systemInstruction: { parts: [{ text: buildSystemPrompt(s) }] },
-    contents: [{ role: 'user', parts: [{ text: buildUserPrompt(form, questions) }, ...(await imageParts(images, ctl?.signal))] }],
-    generationConfig: {
-      temperature: Number(s.temperature) || 0,
-      responseMimeType: 'application/json',
-      responseSchema: RESPONSE_SCHEMA
-    }
+  const effort = gaEffortFor(s.providerId, s.thinking);
+  const req = {
+    system: buildSystemPrompt(s),
+    userText: buildUserPrompt(form, questions),
+    images: await loadImages(images, ctl?.signal),
+    temperature: Number(s.temperature) || 0,
+    effort
   };
-
-  // "Instant": Flash-Lite model, which already thinks at the minimum
-  const instant = s.thinking === 'MINIMAL';
-  const model = instant ? 'gemini-flash-lite-latest' : s.model;
-  const level = instant ? null : s.thinking;
-  const firstByteMs = FIRST_BYTE_BY_EFFORT[s.thinking] || FIRST_BYTE_TIMEOUT_MS;
-  const { text, answers: streamed } = await callWithFallback(s.apiKey, model, body, level, ctl, onStep, onAnswer, firstByteMs);
+  const model = gaModelFor(s.providerId, s.model, effort);
+  const slow = s.p.api !== 'gemini';
+  const firstByteMs = (slow ? SLOW_FIRST_BYTE_BY_EFFORT : FIRST_BYTE_BY_EFFORT)[effort] || FIRST_BYTE_TIMEOUT_MS;
+  const timing = { firstByteMs, idleMs: slow ? firstByteMs : IDLE_TIMEOUT_MS };
+  const { text, answers: streamed } = await callWithFallback(s, model, req, ctl, onStep, onAnswer, timing);
   const json = parseJson(text);
   if (Array.isArray(json?.answers)) return json.answers.filter(a => a && typeof a === 'object');
   // truncated or malformed JSON: keep the answers that were already complete in the stream
   if (streamed.length) return streamed;
-  throw new Error('Unreadable response from Gemini.');
+  throw new Error(`Unreadable response from ${aiName(s.p)}.`);
 }
 
-async function listModels(apiKey) {
+// Models available for a key: used by the options page and to verify the key
+const NOT_TEXT_MODEL = /embed|tts|whisper|dall-e|image|audio|realtime|moderation|transcri|search|speech|rerank|ocr|guard|computer|robotics|live/i;
+
+async function getJson(url, headers) {
+  const res = await fetch(url, { headers, credentials: 'omit', signal: AbortSignal.timeout(15000) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw httpError('The provider', res, data, '');
+  return data;
+}
+
+async function listModels(providerId, apiKey) {
+  const p = GA_PROVIDERS[providerId];
+  if (!p) throw new Error(UNKNOWN_PROVIDER_MSG);
+  if (!apiKey) throw new Error(NO_KEY_MSG);
   const out = [];
-  let pageToken = '';
-  let pages = 0;
-  do {
-    const url = `${API_BASE}/models?pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
-    const res = await fetch(url, { headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(15000) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data?.error?.message || `Error ${res.status}`);
-    for (const m of data.models || []) {
-      if ((m.supportedGenerationMethods || []).includes('generateContent') && /gemini/i.test(m.name)) {
-        out.push({ id: m.name.replace(/^models\//, ''), label: m.displayName || m.name });
+  if (p.api === 'gemini') {
+    let pageToken = '';
+    let pages = 0;
+    do {
+      const data = await getJson(`${GEMINI_BASE}/models?pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`, { 'x-goog-api-key': apiKey });
+      for (const m of data.models || []) {
+        if ((m.supportedGenerationMethods || []).includes('generateContent') && /gemini/i.test(m.name)) {
+          out.push({ id: m.name.replace(/^models\//, ''), label: m.displayName || m.name });
+        }
       }
-    }
-    pageToken = data.nextPageToken || '';
-  } while (pageToken && ++pages < 10);
-  return out;
+      pageToken = data.nextPageToken || '';
+    } while (pageToken && ++pages < 10);
+    return out;
+  }
+  if (p.api === 'anthropic') {
+    const data = await getJson(`${ANTHROPIC_BASE}/models?limit=1000`, {
+      'x-api-key': apiKey,
+      'anthropic-version': ANTHROPIC_VERSION,
+      'anthropic-dangerous-direct-browser-access': 'true'
+    });
+    for (const m of data.data || []) out.push({ id: m.id, label: m.display_name || m.id });
+    return out;
+  }
+  const auth = { Authorization: `Bearer ${apiKey}` };
+  // OpenRouter's model list is public: check the key on its own endpoint first
+  if (providerId === 'openrouter') await getJson(`${p.base}/key`, auth);
+  const data = await getJson(`${p.base}/models`, auth);
+  for (const m of data.data || []) {
+    if (m?.id && !NOT_TEXT_MODEL.test(m.id)) out.push({ id: m.id, label: m.name || m.id });
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
 // =====================================================================
@@ -482,7 +701,7 @@ const tabGate = tabId => tabGates.get(tabId) || tabGates.set(tabId, new Gate(MAX
 
 function resetAll(reason) {
   epoch++;
-  // 1. abort every Gemini call still open
+  // 1. abort every AI call still open
   for (const set of tabControllers.values()) for (const ctl of set) ctl.abort(reason);
   tabControllers.clear();
   activeJobs.clear();
@@ -493,7 +712,7 @@ function resetAll(reason) {
   tabGates.clear();
   // 3. show the error in the popup of every affected tab
   for (const [tabId, st] of statusMem) {
-    if (st.busy) setStatus(tabId, { busy: false, phase: 'error', message: OVERLOAD_MSG, endedAt: Date.now() });
+    if (st.busy) setStatus(tabId, { busy: false, phase: 'error', message: lastOverloadMsg, endedAt: Date.now() });
   }
   // 4. tell the pages that used GhostAnswer to forget requests and answers: start again from scratch
   //    (only those tabs: no need to wake up every tab of the browser)
@@ -533,7 +752,7 @@ async function runAsk(tabId, frameId, reqId, payload, kind) {
   if (tabId == null) throw new Error('Unknown tab.');
   if (!payload || !Array.isArray(payload.questions) || !payload.questions.length) throw new Error('No questions to answer.');
   const myEpoch = epoch;
-  const overloadErr = () => Object.assign(new Error(OVERLOAD_MSG), { overload: true });
+  const overloadErr = () => Object.assign(new Error(lastOverloadMsg), { overload: true });
   const ctl = new AbortController();
   if (!tabControllers.has(tabId)) tabControllers.set(tabId, new Set());
   tabControllers.get(tabId).add(ctl);
@@ -556,7 +775,7 @@ async function runAsk(tabId, frameId, reqId, payload, kind) {
     // every complete answer goes straight to the page, which fills it in without waiting for the others
     const sendPartial = a =>
       chrome.tabs.sendMessage(tabId, { type: 'GFF_PARTIAL', reqId, answers: [a] }, { frameId }).catch(() => {});
-    return await askGemini(payload, ctl, step => setStatus(tabId, { phase: 'thinking', ...step }), sendPartial);
+    return await askAI(payload, ctl, step => setStatus(tabId, { phase: 'thinking', ...step }), sendPartial);
   } catch (e) {
     // aborted by resetAll: it's an overload, not a cancellation by the user
     if (e.cancelled && epoch !== myEpoch) e = overloadErr();
@@ -574,13 +793,27 @@ async function runAsk(tabId, frameId, reqId, payload, kind) {
   }
 }
 
-// Warm-up: wakes the service worker and opens the connection to Gemini
+// Warm-up: wakes the service worker and opens the connection to the provider
 // before the double-click (light call to the model list, it doesn't use the answer quota)
 let lastWarm = 0;
-function warmUp() {
-  if (!GA_HAS_KEY || Date.now() - lastWarm < 20000) return;
+async function warmUp() {
+  if (Date.now() - lastWarm < 20000) return;
   lastWarm = Date.now();
-  fetch(`${API_BASE}/models?pageSize=1`, { headers: { 'x-goog-api-key': GA_KEY } }).catch(() => {});
+  const s = await getSettings();
+  if (!s.apiKey || !s.p) return;
+  let url;
+  let headers;
+  if (s.p.api === 'gemini') {
+    url = `${GEMINI_BASE}/models?pageSize=1`;
+    headers = { 'x-goog-api-key': s.apiKey };
+  } else if (s.p.api === 'anthropic') {
+    url = `${ANTHROPIC_BASE}/models?limit=1`;
+    headers = { 'x-api-key': s.apiKey, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' };
+  } else {
+    url = s.providerId === 'openrouter' ? `${s.p.base}/key` : `${s.p.base}/models`;
+    headers = { Authorization: `Bearer ${s.apiKey}` };
+  }
+  fetch(url, { headers, credentials: 'omit' }).catch(() => {});
 }
 
 function cancelTab(tabId) {
@@ -596,7 +829,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
       if (msg.type === 'GFF_HAS_KEY') {
-        sendResponse({ ok: true, hasKey: GA_HAS_KEY });
+        const s = await getSettings();
+        sendResponse({ ok: true, hasKey: !!(s.apiKey && s.p), keySet: !!s.apiKey, provider: s.providerId });
       } else if (msg.type === 'GFF_ASK') {
         const answers = await runAsk(tabId, sender.frameId ?? 0, msg.reqId, msg.payload, msg.kind || 'request');
         sendResponse({ ok: true, answers });
@@ -616,8 +850,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         cancelTab(tabId);
         sendResponse({ ok: true });
       } else if (msg.type === 'GFF_LIST_MODELS') {
-        if (!GA_HAS_KEY) throw new Error('API key not configured in config.js.');
-        sendResponse({ ok: true, models: await listModels(GA_KEY) });
+        // the options page can test a key before saving it; a page can only use the saved one
+        const s = await getSettings();
+        const apiKey = !sender.tab && typeof msg.apiKey === 'string' ? msg.apiKey.trim() : s.apiKey;
+        const provider = !sender.tab && typeof msg.provider === 'string' ? msg.provider : s.providerId;
+        sendResponse({ ok: true, provider, models: await listModels(provider, apiKey) });
       } else {
         sendResponse({ ok: false, error: 'Unknown message' });
       }
@@ -657,9 +894,14 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   }
 });
 
-// After install/update: re-inject the script into Google Forms tabs that are already open
-chrome.runtime.onInstalled.addListener(async () => {
-  chrome.storage.local.remove('apiKey').catch(() => {}); // keys that users entered in older versions
+// After install: open the options so the user can enter the API key.
+// After install/update: re-inject the script into Google Forms tabs that are already open.
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason === 'install') chrome.runtime.openOptionsPage().catch(() => {});
+  else if (reason === 'update') {
+    const s = await getSettings();
+    if (!s.apiKey) chrome.runtime.openOptionsPage().catch(() => {}); // the key used to live in config.js
+  }
   try {
     const tabs = await chrome.tabs.query({ url: 'https://docs.google.com/forms/*' });
     for (const t of tabs) {

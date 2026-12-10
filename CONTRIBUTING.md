@@ -4,14 +4,14 @@ Thanks for your interest! Bug reports, ideas and pull requests are welcome.
 
 ## Before you start
 
-- **Never include an API key** in commits, issues, screenshots or logs. `extension/config.js` is already excluded by `.gitignore`: check with `git status` before every commit.
+- **Never include an API key** in commits, issues, screenshots or logs. Keys are entered on the Options page and never belong in the code.
 - For bugs and proposals, open an issue first so we can discuss the approach.
 
 ## Development setup
 
 No build step is needed: the extension is plain JavaScript.
 
-1. `cp extension/config.example.js extension/config.js` and add your key.
+1. Load the `extension` folder and paste your key on the Options page.
 2. Load the `extension/` folder from `chrome://extensions` (Developer mode → Load unpacked).
 3. After every change press ↻ on the extension card and reload the form page.
 

@@ -6,27 +6,28 @@
 
 <p align="center">
   <b>The invisible agent that answers for you.</b><br>
-  A Chrome extension that fills in Google Forms and web forms using the Gemini API.
+  A Chrome extension that fills in Google Forms and web forms with the AI of your choice:<br>Gemini, OpenAI, Claude, OpenRouter, Groq, Mistral, Grok or DeepSeek.
 </p>
 
 <p align="center">
   <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4">
-  <img alt="Gemini API" src="https://img.shields.io/badge/API-Gemini-8E75B2">
+  <img alt="Multi-provider AI" src="https://img.shields.io/badge/AI-multi--provider-8E75B2">
 </p>
 
 ---
 
 ## Features
 
+- **Works with your own API key from 8 providers**: paste the key in the options and GhostAnswer recognises the provider, then adapts models and effort to it.
 - **Double-click a question** → answers only that one.
 - **"Fill the whole form"** from the popup (or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>) → answers the whole page.
-- **Streaming answers**: each answer is filled in as soon as Gemini writes it, without waiting for the others.
+- **Streaming answers**: each answer is filled in as soon as the AI writes it, without waiting for the others.
 - **Nothing on the page**: no buttons, boxes or notices. Status and progress are shown only in the popup.
 - **Overwrites wrong answers**: questions that are already filled in are checked again and corrected if needed.
 - **Adjustable effort from the popup**: ⚡ Instant, Fast, Balanced, Precise.
-- **Images in questions** are sent to Gemini (including those in an image block above the question).
-- **Resilient to overload**: if a model is saturated it switches to another one at once; if Gemini doesn't respond it stops everything and starts again from scratch.
+- **Images in questions** are sent to the AI (including those in an image block above the question). Models that can't read images get the text only.
+- **Resilient to overload**: if a model is saturated it switches to another one at once; if the AI doesn't respond it stops everything and starts again from scratch.
 - Also works on **HTML forms** on other sites. Passwords, payment cards, IBANs and OTP codes are always skipped.
 - **Never submits the form**: you press the "Submit" button yourself.
 
@@ -48,20 +49,31 @@ Forms can be in any language: open answers are written in the language of the fo
 
 ## Installation
 
-You need Chrome 116 or later and a Gemini API key, which is free: create it at **https://aistudio.google.com/apikey** with a regular Google account, no credit card required.
+You need Chrome 116 or later and an API key from one of the supported providers.
 
 ```bash
 git clone https://github.com/Gabriele-Cortii/GhostAnswer.git
-cd GhostAnswer/extension
-cp config.example.js config.js     # on Windows: copy config.example.js config.js
 ```
 
-1. Open `extension/config.js` and paste your key in place of `PASTE_YOUR_KEY_HERE`.
-2. In Chrome go to `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose the **`extension`** folder.
+1. In Chrome go to `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and choose the **`extension`** folder (not the repository root).
+3. The Options page opens by itself: paste your API key and press **Save**. GhostAnswer recognises the provider and checks that the key works.
 4. Pin the GhostAnswer icon to the toolbar (puzzle icon → pin).
 
-> `config.js` is excluded by `.gitignore`: your key will never end up in the repository.
+### Supported providers
+
+| Provider | Where to get the key | Key looks like | Recommended model | ⚡ Instant |
+|---|---|---|---|---|
+| Google Gemini (free tier) | https://aistudio.google.com/apikey | `AIza…` | `gemini-flash-latest` | `gemini-flash-lite-latest` |
+| OpenAI | https://platform.openai.com/api-keys | `sk-proj-…` | `gpt-5-mini` | `gpt-5-nano` |
+| Anthropic Claude | https://console.anthropic.com/settings/keys | `sk-ant-…` | `claude-opus-5-5` | `claude-haiku-5-5` |
+| OpenRouter | https://openrouter.ai/keys | `sk-or-…` | `openrouter/auto` | `openrouter/auto` |
+| Groq | https://console.groq.com/keys | `gsk_…` | `openai/gpt-oss-120b` | `openai/gpt-oss-20b` |
+| Mistral AI | https://console.mistral.ai/api-keys | 32 letters and digits | `mistral-medium-latest` | `mistral-small-latest` |
+| xAI Grok | https://console.x.ai | `xai-…` | `grok-4` | `grok-3-mini` |
+| DeepSeek | https://platform.deepseek.com/api_keys | `sk-` + 32 characters | `deepseek-chat` | — |
+
+If a key isn't recognised (or is recognised wrongly), pick the provider by hand in the **Provider** menu. Any model of the provider can be chosen in the options ("Load available models").
 
 ## Usage
 
@@ -78,37 +90,40 @@ In text fields double-click keeps its normal behaviour (selecting a word). In fo
 
 | Level | Model | When to use it |
 |---|---|---|
-| ⚡ Instant | Flash-Lite, minimal reasoning | Double-click, simple questions, personal details |
-| Fast | Flash, low reasoning | Most forms |
-| Balanced | Flash, medium reasoning | Quizzes with harder questions (default) |
-| Precise | Flash, high reasoning | Hard quizzes; the slowest |
+| ⚡ Instant | the provider's fast model, minimal reasoning | Double-click, simple questions, personal details |
+| Fast | your model, low reasoning | Most forms |
+| Balanced | your model, medium reasoning | Quizzes with harder questions (default) |
+| Precise | your model, high reasoning | Hard quizzes; the slowest |
+
+Effort is translated into each provider's own setting (Gemini `thinkingLevel`, OpenAI/Groq/Grok `reasoning_effort`, OpenRouter `reasoning.effort`, Claude `output_config.effort`). Mistral and DeepSeek have no such setting: there **Precise** switches to their reasoning model (`magistral-medium-latest`, `deepseek-reasoner`), and the popup shows only the levels that make a difference.
 
 ### Options
 
-On the Options page you can set the model (with a list of the models available for your key), the temperature, **information about you** used for personal fields (if something is missing, the field stays empty: data is never made up), additional instructions and double-click.
+On the Options page you can set the API key and provider, the model (with a list of the models available for your key), the temperature (not for Claude, whose API doesn't accept it), **information about you** used for personal fields (if something is missing, the field stays empty: data is never made up), additional instructions and double-click.
 
 ## How it works
 
 ```
-form page (content.js)                         service worker (background.js)              Gemini API
-──────────────────────                         ──────────────────────────────              ──────────
+form page (content.js)                         service worker (background.js)              AI provider
+──────────────────────                         ──────────────────────────────              ───────────
 reads questions from the DOM  ──GFF_ASK──────▶ queue (3 per tab, 4 in total)
-                                               streamGenerateContent (SSE)  ─────────────▶
+                                               provider adapter, streaming (SSE) ────────▶
 fills in each answer          ◀──GFF_PARTIAL── incremental JSON parser      ◀── answers
 progress ──GFF_PROGRESS──▶ chrome.storage.session ──▶ popup (progress bar)
 ```
 
 - **content.js** recognises Google Forms question types (ARIA roles: `listitem`, `radio`, `checkbox`, `listbox`…) and HTML forms, and fills in the fields by simulating real input. It recognises Google Forms pages in several interface languages.
-- **background.js** is the only place that uses the key. It uses `responseSchema` to get structured JSON and streaming to forward each answer as soon as it is complete.
-- **Overload**: a 503 from Google "pauses" the model for 60 s and switches immediately to an alternative model. If Gemini doesn't respond within a time that depends on the effort (15–60 s), or if all models are saturated, every request is stopped, the queue is emptied and the next request starts from scratch.
+- **providers.js** describes each provider: how to recognise its keys, recommended and fast models, which effort levels it supports.
+- **background.js** is the only place that calls the AI. It has three adapters (Gemini, the OpenAI-compatible API used by OpenAI/OpenRouter/Groq/Mistral/Grok/DeepSeek, and Claude), asks for structured JSON where the provider supports it, and streams so each answer is forwarded as soon as it is complete. If a model rejects an optional setting (temperature, reasoning effort, JSON schema, images), the request is repeated without it and the model is remembered.
+- **Overload**: a 5xx from the provider "pauses" the model for 60 s and switches immediately to an alternative model. If the AI doesn't respond within a time that depends on the effort (15–60 s), or if all models are saturated, every request is stopped, the queue is emptied and the next request starts from scratch.
 
 ## Repository layout
 
 ```
 extension/            ← the folder to load in Chrome
   manifest.json       configuration (Manifest V3)
-  config.example.js   template for config.js (the API key)
-  background.js       Gemini calls, queue, streaming, error handling
+  providers.js        supported providers, key recognition, models and effort per provider
+  background.js       AI calls (one adapter per API), queue, streaming, error handling
   content.js          reading the questions and filling in the fields
   popup.html/js       extension panel (Fill the whole form, Effort, progress)
   options.html/js     settings
@@ -128,9 +143,9 @@ tools/
 
 ## Privacy and security
 
-- The text of the questions, the answers already present, the question images and your profile information are sent to Google through the Gemini API. The [Gemini API terms](https://ai.google.dev/gemini-api/terms) apply.
-- The key is used only by the extension's service worker and is never passed to the page.
-- **Never publish `config.js`.** If you distribute the extension with a key inside, anyone who has the files can read it: use a dedicated key on the free tier, and delete it from AI Studio if you suspect abuse.
+- The text of the questions, the answers already present, the question images and your profile information are sent to the provider you chose, under its API terms.
+- The key is saved in the extension's local storage (`chrome.storage.local`) on your computer: it is not synced, not included in the extension files and never passed to the page. Anyone with access to your Chrome profile can read it from the Options page.
+- Use a dedicated key with a spending limit, and revoke it from the provider's dashboard if you suspect abuse.
 - To report a security issue, read [SECURITY.md](SECURITY.md).
 
 ## Responsible use
@@ -141,7 +156,7 @@ GhostAnswer is an automation tool: always check the answers before submitting a 
 
 - Google periodically changes the structure of Google Forms: if a question type is no longer recognised, the place to update is `extractGItem()` in `content.js`.
 - File upload questions are not filled in.
-- The free tier of the API has per-minute and per-day request limits.
+- Free tiers (e.g. Gemini's) have per-minute and per-day request limits; paid providers bill every request to your account.
 
 ## Contributing
 
@@ -151,4 +166,4 @@ Pull requests are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md). Changes are 
 
 [MIT](LICENSE) © 2026 Gabriele Corti.
 
-Google, Google Forms, Chrome and Gemini are trademarks of Google LLC. This project is independent and is not affiliated with or endorsed by Google.
+Google, Google Forms, Chrome and Gemini are trademarks of Google LLC; the other provider names are trademarks of their respective owners. This project is independent and is not affiliated with or endorsed by any of them.
