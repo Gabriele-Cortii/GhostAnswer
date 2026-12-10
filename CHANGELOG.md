@@ -3,6 +3,8 @@
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [1.15.0] — 2026-12-10
 ### Changed
 - Interface, messages, documentation and code comments are now in English.
 - The prompt and the JSON exchanged with Gemini use English field names and question types. Open answers are still written in the language of the form.
@@ -72,5 +74,6 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 ## [1.0.0]
 - First version: filling in Google Forms and HTML forms with the Gemini API.
 
-[Unreleased]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.15.0...HEAD
+[1.15.0]: https://github.com/Gabriele-Cortii/GhostAnswer/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/Gabriele-Cortii/GhostAnswer/releases/tag/v1.14.0
