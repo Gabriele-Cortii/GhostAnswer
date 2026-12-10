@@ -64,3 +64,5 @@ Tutte le modifiche rilevanti del progetto. Il formato segue [Keep a Changelog](h
 
 ## [1.0.0]
 - Prima versione: compilazione di Google Moduli e form HTML con l'API di Gemini.
+
+[1.14.0]: https://github.com/Gabriele-Cortii/GhostAnswer/releases/tag/v1.14.0
